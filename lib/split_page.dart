@@ -1301,14 +1301,13 @@ class _PortionsSheetState extends State<_PortionsSheet> {
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
-              'Atur porsi',
+            Text(
+              widget.item.name.isEmpty ? 'Item tanpa nama' : '${widget.item.qtyLabel} x ${widget.item.name}',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 4),
             Text(
-              '${widget.item.name.isEmpty ? 'Item tanpa nama' : widget.item.name} '
-              '• ${widget.item.qtyLabel} unit',
+              'Atur porsi untuk masing-masing orang',
               style: TextStyle(fontSize: 12, color: CColors.textGray),
             ),
             const SizedBox(height: 16),
@@ -1392,6 +1391,7 @@ class _PortionsSheetState extends State<_PortionsSheet> {
                 ),
               );
             }),
+            Divider(color: CColors.textGray,),
             Row(
               children: [
                 Text(
