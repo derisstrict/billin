@@ -51,6 +51,9 @@ class GroupData {
   final List<GroupMember> members;
   final Map<int, Set<String>> assignments;
 
+  /// Units each member takes for an item. Missing entries mean an equal split.
+  final Map<int, Map<String, num>> portions;
+
   const GroupData({
     required this.token,
     required this.joinUrl,
@@ -58,6 +61,7 @@ class GroupData {
     required this.receipt,
     required this.members,
     required this.assignments,
+    this.portions = const {},
   });
 
   factory GroupData.fromJson(Map<String, dynamic> json) {
@@ -88,6 +92,27 @@ class GroupData {
       });
     }
 
+    final portions = <int, Map<String, num>>{};
+    final rawPortions = json['portions'];
+    if (rawPortions is Map) {
+      rawPortions.forEach((key, value) {
+        final index = int.tryParse(key.toString());
+        if (index == null || value is! Map) {
+          return;
+        }
+        final units = <String, num>{};
+        value.forEach((memberId, unitCount) {
+          final parsed = num.tryParse(unitCount?.toString() ?? '');
+          if (parsed != null && parsed > 0) {
+            units[memberId.toString()] = parsed;
+          }
+        });
+        if (units.isNotEmpty) {
+          portions[index] = units;
+        }
+      });
+    }
+
     return GroupData(
       token: json['token']?.toString() ?? '',
       joinUrl: json['join_url']?.toString() ?? '',
@@ -95,6 +120,7 @@ class GroupData {
       receipt: receipt,
       members: members,
       assignments: assignments,
+      portions: portions,
     );
   }
 
@@ -154,6 +180,47 @@ class GroupData {
     return members.where((member) => memberIds.contains(member.id)).toList();
   }
 
+  /// Portions for [index], limited to members still assigned to the item.
+  Map<String, num> activePortionsFor(int index) {
+    final stored = portions[index];
+    if (stored == null || stored.isEmpty) {
+      return const {};
+    }
+
+    final memberIds = assignments[index] ?? const <String>{};
+    final active = <String, num>{};
+    stored.forEach((memberId, units) {
+      if (memberIds.contains(memberId) && units > 0) {
+        active[memberId] = units;
+      }
+    });
+    return active;
+  }
+
+  /// How many units [memberId] takes from the item, defaulting to an equal
+  /// split while no portions have been saved.
+  num unitsFor(int index, String memberId) {
+    final memberIds = assignments[index] ?? const <String>{};
+    if (!memberIds.contains(memberId)) {
+      return 0;
+    }
+
+    final active = activePortionsFor(index);
+    if (active.isNotEmpty) {
+      return active[memberId] ?? 0;
+    }
+
+    return memberIds.isEmpty ? 0 : receipt.items[index].qty / memberIds.length;
+  }
+
+  num totalUnitsFor(int index) {
+    final active = activePortionsFor(index);
+    if (active.isNotEmpty) {
+      return active.values.fold<num>(0, (sum, units) => sum + units);
+    }
+    return receipt.items[index].qty;
+  }
+
   int get allItemsSubtotal =>
       receipt.items.fold(0, (sum, item) => sum + item.total);
 
@@ -161,7 +228,21 @@ class GroupData {
     var subtotal = 0.0;
     for (var index = 0; index < receipt.items.length; index++) {
       final memberIds = assignments[index] ?? const <String>{};
-      if (memberIds.contains(memberId) && memberIds.isNotEmpty) {
+      if (!memberIds.contains(memberId) || memberIds.isEmpty) {
+        continue;
+      }
+
+      final active = activePortionsFor(index);
+      if (active.isNotEmpty) {
+        final totalUnits = active.values.fold<num>(
+          0,
+          (sum, units) => sum + units,
+        );
+        final units = active[memberId] ?? 0;
+        if (totalUnits > 0 && units > 0) {
+          subtotal += receipt.items[index].total * units / totalUnits;
+        }
+      } else {
         subtotal += receipt.items[index].total / memberIds.length;
       }
     }
@@ -190,6 +271,7 @@ class GroupData {
     ReceiptData? receipt,
     List<GroupMember>? members,
     Map<int, Set<String>>? assignments,
+    Map<int, Map<String, num>>? portions,
     int? revision,
   }) {
     return GroupData(
@@ -199,6 +281,7 @@ class GroupData {
       receipt: receipt ?? this.receipt,
       members: members ?? this.members,
       assignments: assignments ?? this.assignments,
+      portions: portions ?? this.portions,
     );
   }
 
@@ -206,22 +289,47 @@ class GroupData {
   /// surviving items keep their assignees even when other items are deleted.
   GroupData withReceipt(ReceiptData nextReceipt) {
     final assigneesByItemId = <int, Set<String>>{};
+    final portionsByItemId = <int, Map<String, num>>{};
+    final qtyByItemId = <int, num>{};
     for (var i = 0; i < receipt.items.length; i++) {
+      final item = receipt.items[i];
       final assignees = assignments[i];
       if (assignees != null && assignees.isNotEmpty) {
-        assigneesByItemId[receipt.items[i].id] = Set<String>.from(assignees);
+        assigneesByItemId[item.id] = Set<String>.from(assignees);
       }
+      final itemPortions = portions[i];
+      if (itemPortions != null && itemPortions.isNotEmpty) {
+        portionsByItemId[item.id] = Map<String, num>.from(itemPortions);
+      }
+      qtyByItemId[item.id] = item.qty;
     }
 
     final remapped = <int, Set<String>>{};
+    final remappedPortions = <int, Map<String, num>>{};
     for (var i = 0; i < nextReceipt.items.length; i++) {
-      final assignees = assigneesByItemId[nextReceipt.items[i].id];
-      if (assignees != null && assignees.isNotEmpty) {
-        remapped[i] = Set<String>.from(assignees);
+      final item = nextReceipt.items[i];
+      final assignees = assigneesByItemId[item.id];
+      if (assignees == null || assignees.isEmpty) {
+        continue;
+      }
+
+      remapped[i] = Set<String>.from(assignees);
+
+      // Portions only stay valid while the item quantity is unchanged.
+      final stored = portionsByItemId[item.id];
+      final oldQty = qtyByItemId[item.id];
+      if (stored != null &&
+          oldQty != null &&
+          (oldQty - item.qty).abs() <= 0.001) {
+        remappedPortions[i] = Map<String, num>.from(stored);
       }
     }
 
-    return copyWith(receipt: nextReceipt, assignments: remapped);
+    return copyWith(
+      receipt: nextReceipt,
+      assignments: remapped,
+      portions: remappedPortions,
+    );
   }
 
   GroupData withAssignments(String memberId, Set<int> indexes) {
@@ -238,8 +346,54 @@ class GroupData {
       next.putIfAbsent(index, () => <String>{}).add(memberId);
     }
 
-    return copyWith(assignments: next);
+    final changed = <int>{};
+    for (final index in {...assignments.keys, ...next.keys}) {
+      final before = assignments[index] ?? const <String>{};
+      final after = next[index] ?? const <String>{};
+      if (before.length != after.length || !before.containsAll(after)) {
+        changed.add(index);
+      }
+    }
+
+    final nextPortions = Map<int, Map<String, num>>.from(portions);
+    for (final index in changed) {
+      nextPortions.remove(index);
+    }
+
+    return copyWith(assignments: next, portions: nextPortions);
   }
+
+  GroupData withPortions(int index, Map<String, num> units) {
+    final cleaned = <String, num>{};
+    units.forEach((memberId, unitCount) {
+      if (unitCount > 0) {
+        cleaned[memberId] = unitCount;
+      }
+    });
+
+    final nextPortions = Map<int, Map<String, num>>.from(portions);
+    final nextAssignments = Map<int, Set<String>>.from(assignments);
+    if (cleaned.isEmpty) {
+      nextPortions.remove(index);
+      nextAssignments.remove(index);
+    } else {
+      nextPortions[index] = cleaned;
+      nextAssignments[index] = cleaned.keys.toSet();
+    }
+
+    return copyWith(assignments: nextAssignments, portions: nextPortions);
+  }
+}
+
+/// Formats a unit count without trailing zeros, e.g. `6` or `1.25`.
+String formatPortion(num value) {
+  if (value == value.roundToDouble()) {
+    return value.round().toString();
+  }
+  return value
+      .toStringAsFixed(2)
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
 }
 
 /// How an item should be presented in the split list.
