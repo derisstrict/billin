@@ -12,8 +12,7 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 
 class ProfilePage extends StatefulWidget {
-  final bool withNavbar;
-  const ProfilePage({super.key, this.withNavbar = true});
+  const ProfilePage({super.key});
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();

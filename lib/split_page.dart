@@ -4,12 +4,14 @@ import 'package:billin/common/c_app_bar.dart';
 import 'package:billin/common/c_colors.dart';
 import 'package:billin/common/currency_formatter.dart';
 import 'package:billin/common/section_heading.dart';
+import 'package:billin/hasil_scan/hasil_scan.dart';
 import 'package:billin/list_anggota/list_anggota.dart';
 import 'package:billin/model/group.dart';
 import 'package:billin/model/receipt.dart';
 import 'package:billin/service/group_service.dart';
 import 'package:billin/service/session.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 class SplitPage extends StatefulWidget {
@@ -208,6 +210,74 @@ class _SplitPageState extends State<SplitPage> {
     }
   }
 
+  Future<void> _editPortions(int index) async {
+    final group = _group;
+    if (group == null || _saving) {
+      return;
+    }
+
+    final assignees = group.assigneesFor(index);
+    if (assignees.length < 2) {
+      return;
+    }
+
+    final initialUnits = <String, num>{
+      for (final member in assignees)
+        member.id: group.unitsFor(index, member.id),
+    };
+
+    final units = await showModalBottomSheet<Map<String, num>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: CColors.background,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _PortionsSheet(
+        item: group.receipt.items[index],
+        assignees: assignees,
+        initialUnits: initialUnits,
+      ),
+    );
+
+    if (units == null || !mounted) {
+      return;
+    }
+
+    final previousGroup = group;
+    setState(() {
+      _group = group.withPortions(index, units);
+      _saving = true;
+    });
+
+    if (_isLocalMode || _token == null) {
+      setState(() => _saving = false);
+      return;
+    }
+
+    try {
+      final updated = await _service.updatePortions(_token!, index, units);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _group = updated;
+        _lastRevision = updated.revision;
+        _saving = false;
+        _connectionError = null;
+      });
+    } on GroupException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _group = previousGroup;
+        _saving = false;
+      });
+      _showMessage(error.message);
+    }
+  }
+
   void _openMembers() {
     if (_isLocalMode || _token == null) {
       _showMessage('Kelola anggota membutuhkan koneksi ke server BillIn.');
@@ -220,6 +290,71 @@ class _SplitPageState extends State<SplitPage> {
             ListAnggota(groupToken: _token!, currentMemberId: _memberId),
       ),
     );
+  }
+
+  Future<void> _editReceipt() async {
+    final group = _group;
+    final memberId = _memberId;
+    if (group == null || _saving) {
+      return;
+    }
+    if (!(group.memberById(memberId)?.isHost ?? false)) {
+      _showMessage('Hanya host yang dapat mengubah struk.');
+      return;
+    }
+
+    final updatedReceipt = await Navigator.of(context).push<ReceiptData>(
+      MaterialPageRoute<ReceiptData>(
+        builder: (_) => HasilScan(receipt: group.receipt, isEditMode: true),
+      ),
+    );
+
+    if (updatedReceipt == null || !mounted) {
+      return;
+    }
+
+    final previousGroup = group;
+    final previousFallback = _fallbackReceipt;
+    final nextGroup = group.withReceipt(updatedReceipt);
+
+    setState(() {
+      _fallbackReceipt = updatedReceipt;
+      _group = nextGroup;
+      _saving = true;
+    });
+
+    if (_isLocalMode || _token == null || memberId == null) {
+      setState(() => _saving = false);
+      return;
+    }
+
+    try {
+      final synced = await _service.updateReceipt(
+        token: _token!,
+        memberId: memberId,
+        receipt: updatedReceipt,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _group = synced;
+        _fallbackReceipt = synced.receipt;
+        _lastRevision = synced.revision;
+        _saving = false;
+        _connectionError = null;
+      });
+    } on GroupException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _fallbackReceipt = previousFallback;
+        _group = previousGroup;
+        _saving = false;
+      });
+      _showMessage(error.message);
+    }
   }
 
   void _showMessage(String message) {
@@ -303,7 +438,7 @@ class _SplitPageState extends State<SplitPage> {
               color: color.withAlpha(20),
               shape: BoxShape.circle,
             ),
-            child: Icon(Icons.person, size: 16, color: color),
+            child: Icon(Icons.person_outline, size: 16, color: color),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -451,17 +586,16 @@ class _SplitPageState extends State<SplitPage> {
                             ],
                           ),
                         ),
-                        IconButton(
-                          onPressed: () => _showMessage(
-                            'Edit struk tersedia dari halaman hasil scan.',
+                        if (group.memberById(memberId)?.isHost ?? false)
+                          IconButton(
+                            onPressed: _saving ? null : _editReceipt,
+                            icon: Icon(
+                              Symbols.edit_square,
+                              weight: 600,
+                              color: CColors.accent,
+                              size: 20,
+                            ),
                           ),
-                          icon: Icon(
-                            Symbols.edit_square,
-                            weight: 600,
-                            color: CColors.accent,
-                            size: 20,
-                          ),
-                        ),
                       ],
                     ),
                     const SizedBox(height: 20),
@@ -556,7 +690,7 @@ class _SplitPageState extends State<SplitPage> {
                           ),
                         ),
                         const Spacer(),
-                        const Icon(Icons.person, size: 18),
+                        const Icon(Icons.person_outline, size: 18),
                         Text(
                           "${group.members.length} orang",
                           style: const TextStyle(fontSize: 12),
@@ -598,11 +732,25 @@ class _SplitPageState extends State<SplitPage> {
                   final assigned =
                       memberId != null &&
                       (group.assignments[index]?.contains(memberId) ?? false);
+                  final assignees = group.assigneesFor(index);
+                  final customPortions = group
+                      .activePortionsFor(index)
+                      .isNotEmpty;
+                  final canEditPortions =
+                      assignees.length >= 2 && item.qty > assignees.length;
 
                   return _SplitItemCard(
                     key: ValueKey('${item.id}-$index'),
                     item: item,
-                    assignees: group.assigneesFor(index),
+                    assignees: assignees,
+                    units: {
+                      for (final member in assignees)
+                        member.id: group.unitsFor(index, member.id),
+                    },
+                    totalUnits: group.totalUnitsFor(index),
+                    customPortions: customPortions,
+                    canEditPortions: canEditPortions && !_saving,
+                    onEditPortions: () => _editPortions(index),
                     assigned: assigned,
                     onTap: _saving ? null : () => _toggleItem(index),
                   );
@@ -801,7 +949,7 @@ class _MemberChip extends StatelessWidget {
               color: color.withAlpha(20),
               borderRadius: BorderRadius.circular(15),
             ),
-            child: Icon(Icons.person, color: color, size: 16),
+            child: Icon(Icons.person_outline, color: color, size: 16),
           ),
           Text(
             '${member.name}${isCurrentUser ? ' (Anda)' : ''}',
@@ -819,6 +967,11 @@ class _MemberChip extends StatelessWidget {
 class _SplitItemCard extends StatelessWidget {
   final ReceiptItem item;
   final List<GroupMember> assignees;
+  final Map<String, num> units;
+  final num totalUnits;
+  final bool customPortions;
+  final bool canEditPortions;
+  final VoidCallback onEditPortions;
   final bool assigned;
   final VoidCallback? onTap;
 
@@ -826,12 +979,18 @@ class _SplitItemCard extends StatelessWidget {
     super.key,
     required this.item,
     required this.assignees,
+    required this.units,
+    required this.totalUnits,
+    required this.customPortions,
+    required this.canEditPortions,
+    required this.onEditPortions,
     required this.assigned,
     required this.onTap,
   });
 
-  Widget _memberChip(GroupMember member) {
+  Widget _memberChip(GroupMember member, bool showUnits) {
     final color = CColors.memberColor(member.colorIndex);
+    final memberUnits = units[member.id] ?? 0;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 3, 8, 3),
@@ -850,9 +1009,25 @@ class _SplitItemCard extends StatelessWidget {
               color: color.withAlpha(20),
               borderRadius: BorderRadius.circular(15),
             ),
-            child: Icon(Icons.person, color: color, size: 14),
+            child: showUnits ? Text(
+              '×${formatPortion(memberUnits)}',
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ) : Icon(Icons.person_outline, color: color, size: 14),
           ),
           Text(member.name, style: TextStyle(color: color, fontSize: 12)),
+          // if (showUnits)
+          //   Text(
+          //     '×${formatPortion(memberUnits)}',
+          //     style: TextStyle(
+          //       color: color,
+          //       fontSize: 12,
+          //       fontWeight: FontWeight.w600,
+          //     ),
+          //   ),
         ],
       ),
     );
@@ -868,6 +1043,13 @@ class _SplitItemCard extends StatelessWidget {
     final headerIcon = shared ? Symbols.spoke : Symbols.groups;
     final headerLabel = shared ? 'Berbagi' : 'Masing-masing';
     final itemName = item.name.isEmpty ? 'Item tanpa nama' : item.name;
+    final unitPrice = totalUnits > 0 ? item.total / totalUnits : item.total;
+    var priceLabel = '';
+    if (showHeader && memberCount > 0) {
+      priceLabel = customPortions
+          ? '${formatRupiah(unitPrice)}/unit'
+          : '${formatRupiah(item.total / memberCount)}/orang';
+    }
 
     return Material(
       color: Colors.transparent,
@@ -880,7 +1062,8 @@ class _SplitItemCard extends StatelessWidget {
             color: Colors.white,
             borderRadius: BorderRadius.circular(15),
             border: Border.all(
-              color: assigned ? CColors.accent.withAlpha(120) : CColors.border,
+              color: assigned ? CColors.accent : CColors.border,
+              width: 1.5,
             ),
           ),
           child: Column(
@@ -895,7 +1078,7 @@ class _SplitItemCard extends StatelessWidget {
                       style: TextStyle(fontSize: 12, color: headerColor),
                     ),
                     const Spacer(),
-                    const Icon(Icons.person, size: 16),
+                    const Icon(Icons.person_outline, size: 16),
                     const SizedBox(width: 5),
                     Text(
                       "$memberCount orang",
@@ -936,22 +1119,318 @@ class _SplitItemCard extends StatelessWidget {
                         spacing: 10,
                         runSpacing: 8,
                         children: assignees
-                            .map((member) => _memberChip(member))
+                            .map((member) => _memberChip(member, shared))
                             .toList(),
                       ),
                     ),
                     if (showHeader) ...[
                       const SizedBox(width: 10),
                       Text(
-                        "${formatRupiah(item.total / memberCount)}/orang",
+                        priceLabel,
                         style: TextStyle(fontSize: 12, color: CColors.textGray),
                       ),
                     ],
                   ],
                 ),
+                if (canEditPortions)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: onEditPortions,
+                      icon: const Icon(Symbols.tune, size: 16),
+                      label: const Text(
+                        'Atur porsi',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: CColors.accent,
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                      ),
+                    ),
+                  ),
               ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PortionsSheet extends StatefulWidget {
+  final ReceiptItem item;
+  final List<GroupMember> assignees;
+  final Map<String, num> initialUnits;
+
+  const _PortionsSheet({
+    required this.item,
+    required this.assignees,
+    required this.initialUnits,
+  });
+
+  @override
+  State<_PortionsSheet> createState() => _PortionsSheetState();
+}
+
+class _PortionsSheetState extends State<_PortionsSheet> {
+  late final Map<String, TextEditingController> _controllers;
+
+  @override
+  void initState() {
+    super.initState();
+    final defaults = <String, String>{
+      for (final member in widget.assignees)
+        member.id: formatPortion(
+          widget.initialUnits[member.id] ?? widget.item.qty,
+        ),
+    };
+
+    final roundedTotal = defaults.values.fold<num>(
+      0,
+      (sum, raw) => sum + (num.tryParse(raw) ?? 0),
+    );
+    if (widget.assignees.isNotEmpty &&
+        (roundedTotal - widget.item.qty).abs() > 0.01) {
+      final equal = _equalSplitUnits();
+      for (final member in widget.assignees) {
+        defaults[member.id] = formatPortion(equal[member.id] ?? 0);
+      }
+    }
+
+    _controllers = {
+      for (final member in widget.assignees)
+        member.id: TextEditingController(text: defaults[member.id]),
+    };
+  }
+
+  Map<String, num> _equalSplitUnits() {
+    final members = widget.assignees;
+    if (members.isEmpty) {
+      return const {};
+    }
+
+    final qty = widget.item.qty;
+    final each = (qty / members.length * 100).floor() / 100;
+    final result = <String, num>{};
+    num running = 0;
+    for (var i = 0; i < members.length; i++) {
+      final value = i == members.length - 1 ? qty - running : each;
+      running += value;
+      result[members[i].id] = value;
+    }
+    return result;
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _controllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  num? _valueFor(GroupMember member) {
+    final raw = _controllers[member.id]!.text.replaceAll(',', '.').trim();
+    final value = num.tryParse(raw);
+    if (value == null || value <= 0) {
+      return null;
+    }
+    return value;
+  }
+
+  num get _totalUnits {
+    num total = 0;
+    for (final member in widget.assignees) {
+      total += _valueFor(member) ?? 0;
+    }
+    return total;
+  }
+
+  bool get _isValid {
+    if (widget.assignees.any((member) => _valueFor(member) == null)) {
+      return false;
+    }
+    return (_totalUnits - widget.item.qty).abs() <= 0.01;
+  }
+
+  void _splitEqually() {
+    final equal = _equalSplitUnits();
+    for (final entry in equal.entries) {
+      _controllers[entry.key]?.text = formatPortion(entry.value);
+    }
+    setState(() {});
+  }
+
+  void _save() {
+    if (!_isValid) {
+      return;
+    }
+    Navigator.of(context).pop(<String, num>{
+      for (final member in widget.assignees) member.id: _valueFor(member)!,
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalUnits = _totalUnits;
+    final quantity = widget.item.qty;
+    final difference = totalUnits - quantity;
+    final matches = difference.abs() <= 0.01;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: CColors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              widget.item.name.isEmpty ? 'Item tanpa nama' : '${widget.item.qtyLabel} x ${widget.item.name}',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Atur porsi untuk masing-masing orang',
+              style: TextStyle(fontSize: 12, color: CColors.textGray),
+            ),
+            const SizedBox(height: 16),
+            ...widget.assignees.map((member) {
+              final color = CColors.memberColor(member.colorIndex);
+              final value = _valueFor(member);
+              final share = value == null || totalUnits <= 0
+                  ? 0.0
+                  : widget.item.total * value / totalUnits;
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: color.withAlpha(20),
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                      child: Icon(Icons.person_outline, color: color, size: 16),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            member.name,
+                            style: TextStyle(fontSize: 13, color: color),
+                          ),
+                          Text(
+                            formatRupiah(share),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: CColors.textGray,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      width: 45,
+                      child: TextField(
+                        controller: _controllers[member.id],
+                        textAlign: TextAlign.center,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                        ],
+                        decoration: InputDecoration(
+                          isDense: true,
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(
+                              color: color.withValues(alpha: 0.3)
+                            )
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(
+                              color: color,
+                              width: 2
+                            )
+                          ),
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    SizedBox(width: 10,),
+                    Text("unit",
+                      style: TextStyle(
+                        color: color,
+                        fontWeight: FontWeight(500)
+                      ),
+                    )
+                  ],
+                ),
+              );
+            }),
+            Divider(color: CColors.textGray,),
+            Row(
+              children: [
+                Text(
+                  'Total ${formatPortion(totalUnits)} / ${formatPortion(quantity)} unit',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: matches ? CColors.textGray : CColors.danger,
+                  ),
+                ),
+                const Spacer(),
+                OutlinedButton(
+                  onPressed: _splitEqually,
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    side: BorderSide(
+                      color: CColors.border
+                    )
+                  ),
+                  child: Text('Bagi rata',
+                    style: TextStyle(
+                      color: CColors.accent
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: _isValid ? _save : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: CColors.accent,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Simpan porsi'),
+              ),
+            ),
+          ],
         ),
       ),
     );

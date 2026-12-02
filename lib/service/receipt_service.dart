@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:billin/model/receipt.dart';
+import 'package:billin/service/base_url_config.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 const _promptAsset = 'assets/prompts/receipt_extraction.json';
@@ -11,16 +13,17 @@ const _promptAsset = 'assets/prompts/receipt_extraction.json';
 // The llama.cpp server must also listen on 0.0.0.0 (`--host 0.0.0.0`).
 const _defaultBaseUrl = String.fromEnvironment(
   'LLAMA_BASE_URL',
-  defaultValue: 'http://127.0.0.1:9931',
+  defaultValue: 'http://10.0.2.2:9931',
 );
 
 class ReceiptService {
   ReceiptService({Dio? dio, String? baseUrl})
-    : _dio =
+    : _useGlobalBaseUrl = dio == null && baseUrl == null,
+      _dio =
           dio ??
           Dio(
             BaseOptions(
-              baseUrl: _normalizeBaseUrl(baseUrl ?? _defaultBaseUrl),
+              baseUrl: BaseUrlConfig.normalize(baseUrl ?? baseUrlNotifier.value),
               connectTimeout: const Duration(seconds: 10),
               sendTimeout: const Duration(minutes: 1),
               receiveTimeout: const Duration(minutes: 5),
@@ -28,8 +31,26 @@ class ReceiptService {
             ),
           );
 
+  /// Reactive base URL config used by default-constructed [ReceiptService] instances.
+  static final BaseUrlConfig baseUrlConfig = BaseUrlConfig(
+    prefsKey: 'llama_base_url',
+    defaultUrlBuilder: () => _defaultBaseUrl,
+  );
+
+  static ValueNotifier<String> get baseUrlNotifier => baseUrlConfig.notifier;
+  static String get defaultBaseUrl => baseUrlConfig.defaultUrl;
+  static String get currentBaseUrl => baseUrlConfig.currentUrl;
+  static String? validateBaseUrl(String value) => BaseUrlConfig.validate(value);
+  static Future<void> loadSavedBaseUrl() => baseUrlConfig.loadSaved();
+  static Future<void> setBaseUrl(String url) => baseUrlConfig.setUrl(url);
+  static Future<void> resetBaseUrl() => baseUrlConfig.resetUrl();
+
   final Dio _dio;
+  final bool _useGlobalBaseUrl;
   String? _templateJson;
+
+  String get activeBaseUrl =>
+      _useGlobalBaseUrl ? baseUrlNotifier.value : _dio.options.baseUrl;
 
   Future<ReceiptData> extractFromImage(
     Uint8List imageBytes, {
@@ -37,6 +58,10 @@ class ReceiptService {
   }) async {
     if (imageBytes.isEmpty) {
       throw const ReceiptException('Gambar struk kosong.');
+    }
+
+    if (_useGlobalBaseUrl) {
+      _dio.options.baseUrl = baseUrlNotifier.value;
     }
 
     final dataUrl = 'data:$mimeType;base64,${base64Encode(imageBytes)}';
@@ -207,12 +232,4 @@ class ReceiptException implements Exception {
 
   @override
   String toString() => message;
-}
-
-String _normalizeBaseUrl(String value) {
-  final trimmed = value.trim();
-  if (trimmed.endsWith('/')) {
-    return trimmed.substring(0, trimmed.length - 1);
-  }
-  return trimmed;
 }
