@@ -14,6 +14,7 @@ class RegisterScreen extends StatefulWidget {
 
 class _RegisterScreenState extends State<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
@@ -22,6 +23,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _nameController.dispose();
     _confirmController.dispose();
     super.dispose();
   }
@@ -32,6 +34,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     await AuthService().signUp(
       _emailController.text.trim(),
       _passwordController.text,
+      _nameController.text.trim(),
       context,
     );
   }
@@ -46,6 +49,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            AuthField(
+              label: 'Nama',
+              hint: 'Masukkan nama / username anda',
+              controller: _nameController,
+              keyboardType: TextInputType.name,
+              textInputAction: TextInputAction.next,
+              validator: (value) {
+                final text = value?.trim() ?? '';
+                if (text.isEmpty) return 'Nama wajib diisi';
+                if (text.length < 3) return 'Nama minimal 3 karakter';
+                return null;
+              },
+            ),
             AuthField(
               label: 'Email',
               hint: 'Masukkan email anda',
