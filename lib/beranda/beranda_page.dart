@@ -132,53 +132,60 @@ class _BerandaHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final user = Supabase.instance.client.auth.currentUser;
-    final String nama = user?.userMetadata?['displayName'] ?? 'Pengguna';
+    final auth = Supabase.instance.client.auth;
 
-    // cek nama di debug console
-    debugPrint('USER: ${user?.email}');
-    debugPrint('META: ${user?.userMetadata}');
+    return StreamBuilder<AuthState>(
+      stream: auth.onAuthStateChange,
+      builder: (context, _) {
+        final user = auth.currentUser;
+        final meta = user?.userMetadata;
+        final email = user?.email ?? '';
+        final name = (meta?['username'] as String?)?.trim();
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Selamat datang,',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight(400),
-                  color: CColors.text,
-                ),
+        final username = (name != null && name.isNotEmpty)
+            ? name
+            : email.split('@').first; // cadangan kalau username belum diisi
+        final avatarUrl = meta?['avatar_url'] as String?;
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Selamat datang,',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight(400),
+                      color: CColors.text,
+                    ),
+                  ),
+                  Text(
+                    username,
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight(700),
+                      color: CColors.text,
+                    ),
+                  ),
+                ],
               ),
-              Text(
-                nama, // sebelumnya 'Username'
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight(700),
-                  color: CColors.text,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Container(
-          width: 48,
-          height: 48,
-          decoration: const BoxDecoration(
-            color: Color(0xFFD9D9D9),
-            shape: BoxShape.circle,
-          ),
-          child: const Center(
-            child: Icon(Icons.person, size: 28, color: Color(0xFF9E9E9E)),
-          ),
-        ),
-      ],
+            ),
+            CircleAvatar(
+              radius: 24,
+              backgroundColor: const Color(0xFFD9D9D9),
+              backgroundImage: avatarUrl != null
+                  ? NetworkImage(avatarUrl)
+                  : null,
+              child: avatarUrl == null
+                  ? const Icon(Icons.person, size: 28, color: Color(0xFF9E9E9E))
+                  : null,
+            ),
+          ],
+        );
+      },
     );
   }
 }

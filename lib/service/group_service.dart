@@ -13,7 +13,9 @@ class GroupService {
           dio ??
           Dio(
             BaseOptions(
-              baseUrl: BaseUrlConfig.normalize(baseUrl ?? baseUrlNotifier.value),
+              baseUrl: BaseUrlConfig.normalize(
+                baseUrl ?? baseUrlNotifier.value,
+              ),
               connectTimeout: const Duration(seconds: 8),
               sendTimeout: const Duration(seconds: 8),
               receiveTimeout: const Duration(seconds: 8),
@@ -120,6 +122,20 @@ class GroupService {
     });
   }
 
+  Future<GroupData> updatePortions(
+    String token,
+    int itemIndex,
+    Map<String, num> portions,
+  ) async {
+    return _guard(() async {
+      final response = await _dio.put<dynamic>(
+        '/api/groups/${Uri.encodeComponent(token)}/items/$itemIndex/portions',
+        data: {'portions': portions},
+      );
+      return _group(response.data);
+    });
+  }
+
   Future<GroupData> updateReceipt({
     required String token,
     required String memberId,
@@ -128,10 +144,7 @@ class GroupService {
     return _guard(() async {
       final response = await _dio.put<dynamic>(
         '/api/groups/${Uri.encodeComponent(token)}/receipt',
-        data: {
-          'member_id': memberId,
-          'receipt': receipt.toJson(),
-        },
+        data: {'member_id': memberId, 'receipt': receipt.toJson()},
       );
       return _group(response.data);
     });
