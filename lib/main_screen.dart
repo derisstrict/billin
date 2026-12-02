@@ -4,6 +4,7 @@ import 'package:billin/profile/profile_page.dart';
 import 'package:billin/scan/scan_flow.dart';
 import 'package:flutter/material.dart';
 import 'package:billin/common/navbar.dart';
+import 'package:billin/scan/scan_flow.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
