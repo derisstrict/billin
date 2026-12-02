@@ -31,7 +31,7 @@ class AuthService {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: Colors.red,
-          content: Text(errorMessage(e), style: TextStyle(color: Colors.white)),
+          content: Text(e.message, style: TextStyle(color: Colors.white)),
         ),
       );
     } catch (e) {
@@ -47,12 +47,14 @@ class AuthService {
   Future<void> signUp(
     String email,
     String password,
+    String displayName,
     BuildContext context,
   ) async {
     try {
       final AuthResponse res = await supabase.auth.signUp(
         email: email,
         password: password,
+        data: {'displayName': displayName},
       );
 
       if (res.user != null) {
@@ -74,10 +76,7 @@ class AuthService {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: Colors.red,
-          content: Text(
-            errorMessage(e),
-            style: const TextStyle(color: Colors.white),
-          ),
+          content: Text(e.message, style: const TextStyle(color: Colors.white)),
         ),
       );
     } catch (e) {
@@ -127,15 +126,15 @@ class AuthService {
   }
 }
 
-String errorMessage(AuthException e) {
-  final code = e.code ?? '';
-  final msg = e.message.toLowerCase();
+// String errorMessage(AuthException e) {
+//   final code = e.code ?? '';
+//   final msg = e.message.toLowerCase();
 
-  if (code == 'user_already_exists' || msg.contains('already registered')) {
-    return 'Email sudah terdaftar. Silakan login.';
-  }
-  if (code == 'invalid_credentials' || msg.contains('invalid login')) {
-    return 'Email atau kata sandi salah.';
-  }
-  return 'Terjadi kesalahan. Coba lagi.';
-}
+//   if (code == 'user_already_exists' || msg.contains('already registered')) {
+//     return 'Email sudah terdaftar. Silakan login.';
+//   }
+//   if (code == 'invalid_credentials' || msg.contains('invalid login')) {
+//     return 'Email atau kata sandi salah.';
+//   }
+//   return 'Terjadi kesalahan. Coba lagi.';
+// }

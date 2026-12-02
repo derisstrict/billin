@@ -25,31 +25,21 @@ class _SplitBillHistory {
     required this.date,
     required this.memberLabel,
   });
-}
 
-const List<_SplitBillHistory> _dummyHistory = [
-  _SplitBillHistory(
-    storeName: 'Toko Roti Ceri',
-    createdBy: 'Dibuat oleh Anda',
-    nominal: 'Rp. 350.000',
-    date: '23/01/2021',
-    memberLabel: 'Ayu Dewi dan 3 orang lainnya',
-  ),
-  _SplitBillHistory(
-    storeName: 'Toko Roti Ceri',
-    createdBy: 'Dibuat oleh Anda',
-    nominal: 'Rp. 350.000',
-    date: '23/01/2021',
-    memberLabel: 'Ayu Dewi dan 3 orang lainnya',
-  ),
-  _SplitBillHistory(
-    storeName: 'Toko Roti Ceri',
-    createdBy: 'Dibuat oleh Anda',
-    nominal: 'Rp. 350.000',
-    date: '23/01/2021',
-    memberLabel: 'Ayu Dewi dan 3 orang lainnya',
-  ),
-];
+  // Ubah 1 baris data dari Supabase jadi objek ini
+  factory _SplitBillHistory.fromMap(Map<String, dynamic> m) {
+    final dt = DateTime.tryParse('${m['tanggal']}')?.toLocal();
+    final tgl = dt == null ? '-' : '${dt.day}/${dt.month}/${dt.year}';
+
+    return _SplitBillHistory(
+      storeName: m['judul_tagihan'] ?? '-',
+      createdBy: 'Dibuat oleh Anda',
+      nominal: 'Rp. -',
+      date: tgl,
+      memberLabel: '-',
+    );
+  }
+}
 
 // Alias agar kompatibel baik sebagai BerandaPage maupun HomePage
 typedef HomePage = BerandaPage;
@@ -67,6 +57,40 @@ class BerandaPage extends StatefulWidget {
 class _BerandaPageState extends State<BerandaPage> {
   final TextEditingController _linkController = TextEditingController();
   final TextEditingController _searchController = TextEditingController();
+
+  List<_SplitBillHistory> _history = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    try {
+      final client = Supabase.instance.client;
+      final userId = client.auth.currentUser?.id;
+      if (userId == null) return;
+
+      final data = await client
+          .from('history')
+          .select()
+          .eq('id_user', userId)
+          .order('tanggal', ascending: false);
+
+      if (!mounted) return;
+      setState(() {
+        _history = data
+            .map<_SplitBillHistory>(_SplitBillHistory.fromMap)
+            .toList();
+        _loading = false;
+      });
+    } catch (e) {
+      debugPrint('Gagal load history: $e');
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -88,7 +112,11 @@ class _BerandaPageState extends State<BerandaPage> {
             const _BerandaHeader(),
             const _DashboardGrid(),
             _JoinSplitBillCard(linkController: _linkController),
-            _RiwayatSection(searchController: _searchController),
+            _RiwayatSection(
+              searchController: _searchController,
+              items: _history,
+              loading: _loading,
+            ),
           ],
         ),
       ),
@@ -480,8 +508,14 @@ class _JoinSplitBillCard extends StatelessWidget {
 // ─────────────────────────────────────────────
 class _RiwayatSection extends StatelessWidget {
   final TextEditingController searchController;
+  final List<_SplitBillHistory> items;
+  final bool loading;
 
-  const _RiwayatSection({required this.searchController});
+  const _RiwayatSection({
+    required this.searchController,
+    required this.items,
+    required this.loading,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -548,12 +582,15 @@ class _RiwayatSection extends StatelessWidget {
         ),
 
         // List riwayat
-        Column(
-          spacing: 10,
-          children: _dummyHistory
-              .map((item) => _RiwayatCard(item: item))
-              .toList(),
-        ),
+        if (loading)
+          const Center(child: CircularProgressIndicator())
+        else if (items.isEmpty)
+          const Center(child: Text('Belum ada riwayat'))
+        else
+          Column(
+            spacing: 10,
+            children: items.map((item) => _RiwayatCard(item: item)).toList(),
+          ),
       ],
     );
   }
