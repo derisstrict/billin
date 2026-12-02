@@ -223,11 +223,11 @@ class _ServerUrlSectionState extends State<_ServerUrlSection> {
             Row(
               spacing: 5,
               children: [
-                Icon(
-                  Symbols.bring_your_own_ip,
-                  weight: 600,
-                  color: CColors.accent,
-                ),
+                // Icon(
+                //   Symbols.bring_your_own_ip,
+                //   weight: 600,
+                //   color: CColors.accent,
+                // ),
                 Text(
                   widget.title,
                   style: TextStyle(
@@ -251,12 +251,13 @@ class _ServerUrlSectionState extends State<_ServerUrlSection> {
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 24),
             TextFormField(
               controller: _urlController,
               keyboardType: TextInputType.url,
               autocorrect: false,
               enableSuggestions: false,
+              onChanged: (value) => setState(() {}),
               decoration: InputDecoration(
                 labelText: widget.fieldLabel,
                 labelStyle: TextStyle(color: CColors.accent),
@@ -280,11 +281,17 @@ class _ServerUrlSectionState extends State<_ServerUrlSection> {
               children: [
                 for (final preset in widget.presets)
                   ActionChip(
-                    label: Text(preset.label),
-                    backgroundColor: Colors.white,
+                    label: Text(preset.label,
+                      style: TextStyle(
+                        color: _urlController.text == preset.url ? Colors.white : Colors.black
+                      ),
+                    ),
+                    backgroundColor: _urlController.text == preset.url ? CColors.accent : Colors.white,
                     side: BorderSide(color: CColors.border),
                     onPressed:
-                        _isSaving ? null : () => _applyPreset(preset.url),
+                        _isSaving ? null : () => setState(() {
+                          _applyPreset(preset.url);
+                        }),
                   ),
               ],
             ),
@@ -298,7 +305,7 @@ class _ServerUrlSectionState extends State<_ServerUrlSection> {
                       side: BorderSide(color: CColors.border),
                     ),
                     child: const Text(
-                      'Reset Default',
+                      'Reset',
                       style: TextStyle(color: Colors.black),
                     ),
                   ),
