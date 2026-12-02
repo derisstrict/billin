@@ -140,7 +140,7 @@ class _BerandaHeader extends StatelessWidget {
         final user = auth.currentUser;
         final meta = user?.userMetadata;
         final email = user?.email ?? '';
-        final name = (meta?['username'] as String?)?.trim();
+        final name = (meta?['displayName'] as String?)?.trim();
 
         final username = (name != null && name.isNotEmpty)
             ? name

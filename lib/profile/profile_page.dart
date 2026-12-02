@@ -52,7 +52,7 @@ class _ProfilePageState extends State<ProfilePage> {
     }
     final meta = user.userMetadata;
     final email = user.email ?? '';
-    final name = (meta?['username'] as String?)?.trim();
+    final name = (meta?['displayName'] as String?)?.trim();
 
     setState(() {
       _email = email;
