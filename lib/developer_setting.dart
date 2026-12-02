@@ -6,6 +6,7 @@ import 'package:billin/service/group_service.dart';
 import 'package:billin/service/receipt_service.dart';
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class DeveloperSetting extends StatelessWidget {
   const DeveloperSetting({super.key});
@@ -41,10 +42,82 @@ class DeveloperSetting extends StatelessWidget {
                   (label: 'Android Emulator', url: 'http://10.0.2.2:5000'),
                 ],
               ),
+              SizedBox(height: 16,),
+              _OtherSettingsSection()
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _OtherSettingsSection extends StatefulWidget {
+  @override
+  State<_OtherSettingsSection> createState() => _OtherSettingsSectionState();
+}
+
+class _OtherSettingsSectionState extends State<_OtherSettingsSection> {
+  late bool isSwitched;
+
+  @override
+  initState() {
+    super.initState();
+    getPrefs();
+  }
+
+  Future getPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    final getPrefs = prefs.getBool('skipScan');
+    isSwitched = getPrefs!;
+  }
+
+  Future setPrefs(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('skipScan', value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // TODO: implement build
+    return CContainer(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text("Other settings",
+                style: TextStyle(
+                  fontWeight: FontWeight(600),
+                  fontSize: 16
+                ),
+              )
+            ],
+          ),
+          Row(
+            children: [
+              Text("Bypass scanner"),
+              Spacer(),
+              FutureBuilder(
+                future: getPrefs(), 
+                builder: (context, snapshot) {
+                  return Switch(
+                    activeThumbColor: CColors.accent,
+                    value: isSwitched, 
+                    onChanged: (bool value) {
+                      setState(() {
+                        isSwitched = value;
+                        setPrefs(value);
+                      });
+                    }
+                  );
+                })
+            ],
+          )
+          
+        ],
+      ) 
+      
     );
   }
 }

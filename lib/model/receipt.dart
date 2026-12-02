@@ -140,6 +140,41 @@ class ReceiptData {
     );
   }
 
+  factory ReceiptData.edge() {
+    return ReceiptData(
+      merchantName: 'Rumah Makan',
+      date: '2025-12-21',
+      items: <ReceiptItem>[
+        ReceiptItem(
+          id: 1,
+          name: 'Family Size Salt Bread',
+          qty: 12,
+          price: 14000,
+          total: 168000,
+        ),
+        ReceiptItem(
+          id: 2,
+          name: 'Fried Rice',
+          qty: 2,
+          price: 14000,
+          total: 28000,
+        ),
+        ReceiptItem(
+          id: 3,
+          name: 'Iced Tea',
+          qty: 1,
+          price: 7000,
+          total: 7000,
+        ),
+      ],
+      subtotal: 203000,
+      tax: 20300,
+      serviceCharge: 20300,
+      discounts: 12000,
+      grandTotal: 231600,
+    );
+  }
+
   String get dateLabel => formatReceiptDate(date);
 
   ReceiptData copyWith({
