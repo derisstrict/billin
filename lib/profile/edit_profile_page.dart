@@ -23,7 +23,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     super.initState();
     final user = _supabase.auth.currentUser;
     final email = user?.email ?? '';
-    final name = (user?.userMetadata?['username'] as String?)?.trim();
+    final name = (user?.userMetadata?['displayName'] as String?)?.trim();
 
     _emailCtrl.text = email;
     _nameCtrl.text = (name != null && name.isNotEmpty)
@@ -61,7 +61,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
       await _supabase.auth.updateUser(
         UserAttributes(
           email: emailChanged ? email : null,
-          data: {'username': name, 'display_name': name},
+          data: {'displayName': name, 'display_name': name},
         ),
       );
 
