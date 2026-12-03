@@ -14,6 +14,7 @@ import 'package:billin/service/session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SplitPage extends StatefulWidget {
   final ReceiptData? receipt;
@@ -35,6 +36,8 @@ class _SplitPageState extends State<SplitPage> {
   String? _token;
   String? _memberId;
   Timer? _pollTimer;
+  String _username = '';
+  String _email = '';
 
   int _lastRevision = -1;
   bool _loading = true;
@@ -48,6 +51,7 @@ class _SplitPageState extends State<SplitPage> {
   void initState() {
     super.initState();
     _fallbackReceipt = widget.receipt ?? ReceiptData.demo();
+    _loadProfile();
     _bootstrap();
   }
 
@@ -82,7 +86,7 @@ class _SplitPageState extends State<SplitPage> {
       } else {
         final created = await _service.createGroup(
           receipt: _fallbackReceipt,
-          hostName: currentUserName,
+          hostName: _username,
         );
         if (!mounted) {
           return;
@@ -108,7 +112,7 @@ class _SplitPageState extends State<SplitPage> {
     if (!mounted) {
       return;
     }
-    final local = GroupData.local(_fallbackReceipt, hostName: currentUserName);
+    final local = GroupData.local(_fallbackReceipt, hostName: _username);
     setState(() {
       _group = local;
       _token = null;
@@ -286,7 +290,6 @@ class _SplitPageState extends State<SplitPage> {
       _showMessage('Kelola anggota membutuhkan koneksi ke server BillIn.');
       return;
     }
-
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) =>
@@ -392,6 +395,27 @@ class _SplitPageState extends State<SplitPage> {
         setState(() => _savingToSupabase = false);
       }
     }
+  }
+
+  final supabase = Supabase.instance.client;
+  void _loadProfile() {
+    if (!mounted) return;
+    final user = supabase.auth.currentUser;
+    if (user == null) {
+      setState(() => _loading = false);
+      return;
+    }
+    final meta = user.userMetadata;
+    final email = user.email ?? '';
+    final name = (meta?['displayName'] as String?)?.trim();
+
+    setState(() {
+      _email = email;
+      _username = (name != null && name.isNotEmpty)
+          ? name
+          : email.split('@').first;
+      _loading = false;
+    });
   }
 
   Widget _statusBanner(
