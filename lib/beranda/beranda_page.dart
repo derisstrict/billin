@@ -1,6 +1,7 @@
 import 'package:billin/common/c_colors.dart';
 import 'package:billin/common/c_container.dart';
 import 'package:billin/common/c_icon_box.dart';
+import 'package:billin/common/currency_formatter.dart';
 import 'package:billin/common/navbar.dart';
 import 'package:billin/profile/profile_page.dart';
 import 'package:billin/scan/scan_flow.dart';
@@ -17,6 +18,7 @@ class _SplitBillHistory {
   final String nominal;
   final String date;
   final String memberLabel;
+  final int memberCount;
 
   const _SplitBillHistory({
     required this.storeName,
@@ -24,6 +26,7 @@ class _SplitBillHistory {
     required this.nominal,
     required this.date,
     required this.memberLabel,
+    required this.memberCount,
   });
 
   // Ubah 1 baris data dari Supabase jadi objek ini
@@ -31,12 +34,41 @@ class _SplitBillHistory {
     final dt = DateTime.tryParse('${m['tanggal']}')?.toLocal();
     final tgl = dt == null ? '-' : '${dt.day}/${dt.month}/${dt.year}';
 
+    final rawItems = m['item'] as List? ?? const [];
+    var itemsSubtotal = 0.0;
+    for (final rawItem in rawItems) {
+      if (rawItem is! Map) continue;
+      final qty = (rawItem['jumlah_beli'] as num?)?.toDouble() ?? 0;
+      final price = (rawItem['harga_satuan'] as num?)?.toDouble() ?? 0;
+      itemsSubtotal += qty * price;
+    }
+    final pajak = (m['pajak'] as num?)?.toDouble() ?? 0;
+    final diskon = (m['diskon'] as num?)?.toDouble() ?? 0;
+    final grandTotal = (itemsSubtotal + pajak - diskon).round();
+
+    final rawMembers = m['anggota'] as List? ?? const [];
+    final memberNames = <String>[];
+    for (final rawMember in rawMembers) {
+      if (rawMember is! Map) continue;
+      final name = (rawMember['nama_anggota'] as String?)?.trim() ?? '';
+      if (name.isNotEmpty) {
+        memberNames.add(name);
+      }
+    }
+
+    final memberLabel = switch (memberNames.length) {
+      0 => '-',
+      1 => memberNames.first,
+      _ => '${memberNames.first} dan ${memberNames.length - 1} lainnya',
+    };
+
     return _SplitBillHistory(
       storeName: m['judul_tagihan'] ?? '-',
       createdBy: 'Dibuat oleh Anda',
-      nominal: 'Rp. -',
+      nominal: formatRupiah(grandTotal),
       date: tgl,
-      memberLabel: '-',
+      memberLabel: memberLabel,
+      memberCount: memberNames.length,
     );
   }
 }
@@ -75,7 +107,7 @@ class _BerandaPageState extends State<BerandaPage> {
 
       final data = await client
           .from('history')
-          .select()
+          .select('*, anggota(nama_anggota), item(jumlah_beli, harga_satuan)')
           .eq('id_user', userId)
           .order('tanggal', ascending: false);
 
@@ -693,7 +725,12 @@ class _RiwayatCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Expanded(child: _AvatarMemberStack(label: item.memberLabel)),
+              Expanded(
+                child: _AvatarMemberStack(
+                  label: item.memberLabel,
+                  memberCount: item.memberCount,
+                ),
+              ),
               GestureDetector(
                 onTap: () {},
                 child: Row(
@@ -730,36 +767,35 @@ class _RiwayatCard extends StatelessWidget {
 class _AvatarMemberStack extends StatelessWidget {
   static const double _size = 28.0;
   final String label;
+  final int memberCount;
 
-  const _AvatarMemberStack({required this.label});
+  const _AvatarMemberStack({required this.label, required this.memberCount});
 
   @override
   Widget build(BuildContext context) {
+    final visiblePersons = memberCount.clamp(0, 2);
+    final hiddenCount = memberCount > 2 ? memberCount - 2 : 0;
+
     final avatars = <Widget>[
-      _buildCircle(
-        child: const Icon(
-          Icons.person,
-          size: _size * 0.65,
-          color: Color(0xFF9E9E9E),
-        ),
-      ),
-      _buildCircle(
-        child: const Icon(
-          Icons.person,
-          size: _size * 0.65,
-          color: Color(0xFF9E9E9E),
-        ),
-      ),
-      _buildCircle(
-        child: const Text(
-          '2+',
-          style: TextStyle(
-            fontSize: _size * 0.38,
-            fontWeight: FontWeight(600),
-            color: Color(0xFF757575),
+      for (var i = 0; i < visiblePersons; i++)
+        _buildCircle(
+          child: const Icon(
+            Icons.person,
+            size: _size * 0.65,
+            color: Color(0xFF9E9E9E),
           ),
         ),
-      ),
+      if (hiddenCount > 0)
+        _buildCircle(
+          child: Text(
+            '$hiddenCount+',
+            style: TextStyle(
+              fontSize: _size * 0.38,
+              fontWeight: FontWeight(600),
+              color: Color(0xFF757575),
+            ),
+          ),
+        ),
     ];
 
     return Column(
@@ -767,16 +803,17 @@ class _AvatarMemberStack extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 4,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (int i = 0; i < avatars.length; i++)
-              Align(
-                widthFactor: i == avatars.length - 1 ? 1.0 : 0.72,
-                child: avatars[i],
-              ),
-          ],
-        ),
+        if (avatars.isNotEmpty)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (int i = 0; i < avatars.length; i++)
+                Align(
+                  widthFactor: i == avatars.length - 1 ? 1.0 : 0.72,
+                  child: avatars[i],
+                ),
+            ],
+          ),
         Text(
           label,
           maxLines: 1,
