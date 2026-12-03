@@ -44,6 +44,7 @@ class HistoryService {
                 : receipt.merchantName.trim(),
             'pajak': receipt.tax,
             'diskon': receipt.discounts,
+            'biaya_layanan': receipt.serviceCharge,
             'tanggal': tanggal,
           })
           .select('id_history')

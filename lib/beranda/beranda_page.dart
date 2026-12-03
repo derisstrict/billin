@@ -44,7 +44,8 @@ class _SplitBillHistory {
     }
     final pajak = (m['pajak'] as num?)?.toDouble() ?? 0;
     final diskon = (m['diskon'] as num?)?.toDouble() ?? 0;
-    final grandTotal = (itemsSubtotal + pajak - diskon).round();
+    final biaya_layanan = (m['biaya_layanan'] as num?)?.toDouble() ?? 0;
+    final grandTotal = (itemsSubtotal + pajak + biaya_layanan - diskon).round();
 
     final rawMembers = m['anggota'] as List? ?? const [];
     final memberNames = <String>[];
