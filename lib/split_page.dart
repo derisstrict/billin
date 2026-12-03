@@ -9,6 +9,7 @@ import 'package:billin/list_anggota/list_anggota.dart';
 import 'package:billin/model/group.dart';
 import 'package:billin/model/receipt.dart';
 import 'package:billin/service/group_service.dart';
+import 'package:billin/service/history_service.dart';
 import 'package:billin/service/session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,6 +28,7 @@ class SplitPage extends StatefulWidget {
 
 class _SplitPageState extends State<SplitPage> {
   final GroupService _service = GroupService();
+  final HistoryService _historyService = HistoryService();
 
   late ReceiptData _fallbackReceipt;
   GroupData? _group;
@@ -37,6 +39,7 @@ class _SplitPageState extends State<SplitPage> {
   int _lastRevision = -1;
   bool _loading = true;
   bool _saving = false;
+  bool _savingToSupabase = false;
   bool _isLocalMode = false;
   String? _error;
   String? _connectionError;
@@ -364,6 +367,31 @@ class _SplitPageState extends State<SplitPage> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _saveToSupabase() async {
+    final group = _group;
+    if (group == null || _savingToSupabase) {
+      return;
+    }
+
+    setState(() => _savingToSupabase = true);
+    try {
+      await _historyService.saveSplitBill(group);
+      if (!mounted) {
+        return;
+      }
+      _showMessage('Split bill berhasil disimpan ke riwayat.');
+    } on HistoryException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _showMessage(error.message);
+    } finally {
+      if (mounted) {
+        setState(() => _savingToSupabase = false);
+      }
+    }
   }
 
   Widget _statusBanner(
@@ -882,26 +910,37 @@ class _SplitPageState extends State<SplitPage> {
                     ],
                     const SizedBox(height: 10),
                     Material(
-                      color: CColors.accent,
+                      color: _savingToSupabase
+                          ? CColors.accent.withAlpha(150)
+                          : CColors.accent,
                       borderRadius: BorderRadius.circular(10),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(10),
-                        onTap: () =>
-                            _showMessage('Pilihan sudah tersimpan otomatis.'),
-                        child: const Padding(
-                          padding: EdgeInsets.all(8),
+                        onTap: _savingToSupabase ? null : _saveToSupabase,
+                        child: Padding(
+                          padding: const EdgeInsets.all(8),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(
-                                Symbols.save,
-                                weight: 400,
-                                color: Colors.white,
-                              ),
-                              SizedBox(width: 5),
+                              if (_savingToSupabase)
+                                const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              else
+                                const Icon(
+                                  Symbols.save,
+                                  weight: 400,
+                                  color: Colors.white,
+                                ),
+                              const SizedBox(width: 5),
                               Text(
-                                "Simpan",
-                                style: TextStyle(color: Colors.white),
+                                _savingToSupabase ? "Menyimpan..." : "Simpan",
+                                style: const TextStyle(color: Colors.white),
                               ),
                             ],
                           ),

@@ -1,0 +1,137 @@
+import 'package:billin/model/group.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class HistoryException implements Exception {
+  final String message;
+
+  const HistoryException(this.message);
+
+  @override
+  String toString() => message;
+}
+
+class HistoryService {
+  HistoryService({SupabaseClient? client}) : _customClient = client;
+
+  final SupabaseClient? _customClient;
+
+  SupabaseClient get _client => _customClient ?? Supabase.instance.client;
+
+  /// Saves [group] to Supabase across `history`, `anggota`, `item`, and `detail_pembelian`.
+  ///
+  /// Returns the created `id_history`.
+  Future<dynamic> saveSplitBill(GroupData group) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) {
+      throw const HistoryException(
+        'Silakan login terlebih dahulu untuk menyimpan split bill.',
+      );
+    }
+
+    final receipt = group.receipt;
+    final parsedDate = DateTime.tryParse(receipt.date);
+    final tanggal = parsedDate != null
+        ? parsedDate.toIso8601String()
+        : DateTime.now().toIso8601String();
+
+    try {
+      final historyRow = await _client
+          .from('history')
+          .insert({
+            'id_user': userId,
+            'judul_tagihan': receipt.merchantName.trim().isEmpty
+                ? 'Split Bill'
+                : receipt.merchantName.trim(),
+            'pajak': receipt.tax,
+            'diskon': receipt.discounts,
+            'tanggal': tanggal,
+          })
+          .select('id_history')
+          .single();
+
+      final historyId = historyRow['id_history'];
+
+      final memberIdMap = <String, dynamic>{};
+      if (group.members.isNotEmpty) {
+        final anggotaPayload = group.members
+            .map(
+              (member) => {
+                'id_history': historyId,
+                'nama_anggota': member.name,
+                'status_tagihan': 'belum_lunas',
+              },
+            )
+            .toList();
+
+        final insertedMembers = await _client
+            .from('anggota')
+            .insert(anggotaPayload)
+            .select('id_anggota');
+
+        for (var i = 0; i < group.members.length; i++) {
+          memberIdMap[group.members[i].id] = insertedMembers[i]['id_anggota'];
+        }
+      }
+
+      final itemIdByIndex = <int, dynamic>{};
+      if (receipt.items.isNotEmpty) {
+        final itemPayload = receipt.items
+            .map(
+              (item) => {
+                'id_history': historyId,
+                'nama_item': item.name,
+                'jumlah_beli': _toJsonNum(item.qty),
+                'harga_satuan': item.price,
+              },
+            )
+            .toList();
+
+        final insertedItems = await _client
+            .from('item')
+            .insert(itemPayload)
+            .select('id_item');
+
+        for (var i = 0; i < receipt.items.length; i++) {
+          itemIdByIndex[i] = insertedItems[i]['id_item'];
+        }
+      }
+
+      final membeliPayload = <Map<String, dynamic>>[];
+      for (var i = 0; i < receipt.items.length; i++) {
+        final itemId = itemIdByIndex[i];
+        if (itemId == null) continue;
+
+        for (final member in group.assigneesFor(i)) {
+          final anggotaId = memberIdMap[member.id];
+          if (anggotaId == null) continue;
+
+          final units = group.unitsFor(i, member.id);
+          if (units <= 0) continue;
+
+          membeliPayload.add({
+            'id_anggota': anggotaId,
+            'id_item': itemId,
+            'jumlah_porsi': _toJsonNum(units),
+          });
+        }
+      }
+
+      if (membeliPayload.isNotEmpty) {
+        await _client.from('detail_pembelian').insert(membeliPayload);
+      }
+
+      return historyId;
+    } on PostgrestException catch (error) {
+      throw HistoryException('Gagal menyimpan ke Supabase: ${error.message}');
+    } catch (error) {
+      if (error is HistoryException) rethrow;
+      throw const HistoryException(
+        'Terjadi kesalahan saat menyimpan split bill.',
+      );
+    }
+  }
+
+  static num _toJsonNum(num value) {
+    return value == value.truncate() ? value.toInt() : value;
+  }
+}
