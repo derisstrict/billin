@@ -1,6 +1,7 @@
 import 'package:billin/beranda/beranda_page.dart';
 import 'package:billin/developer_setting.dart';
 import 'package:billin/hasil_scan/hasil_scan.dart';
+import 'package:billin/main_screen.dart';
 import 'package:billin/model/receipt.dart';
 import 'package:billin/service/group_service.dart';
 import 'package:billin/service/receipt_service.dart';
@@ -39,6 +40,8 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final session = Supabase.instance.client.auth.currentSession;
+
     return MaterialApp(
       title: 'Flutter Demo',
       theme: ThemeData(
@@ -46,7 +49,7 @@ class MyApp extends StatelessWidget {
         fontFamily: 'Poppins',
       ),
       debugShowCheckedModeBanner: false,
-      home: LoginScreen(),
+      home: session != null ? const MainScreen() : const LoginScreen(),
     );
   }
 }
