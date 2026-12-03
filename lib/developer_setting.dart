@@ -58,7 +58,7 @@ class _OtherSettingsSection extends StatefulWidget {
 }
 
 class _OtherSettingsSectionState extends State<_OtherSettingsSection> {
-  late bool isSwitched;
+  bool isSwitched = false;
 
   @override
   initState() {
@@ -69,7 +69,9 @@ class _OtherSettingsSectionState extends State<_OtherSettingsSection> {
   Future getPrefs() async {
     final prefs = await SharedPreferences.getInstance();
     final getPrefs = prefs.getBool('skipScan');
-    isSwitched = getPrefs!;
+     if (getPrefs != null) {
+      isSwitched = getPrefs;
+     }
   }
 
   Future setPrefs(bool value) async {

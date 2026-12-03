@@ -18,7 +18,7 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int _currentIndex = 0;
-  late bool skipScan;
+  bool skipScan = false;
 
   final List<Widget> _pages = const [
     BerandaPage(),
@@ -34,7 +34,9 @@ class _MainScreenState extends State<MainScreen> {
   Future getPrefs() async {
     final prefs = await SharedPreferences.getInstance();
     final getPrefs = prefs.getBool('skipScan');
-    skipScan = getPrefs!;
+    if (getPrefs != null) {
+      skipScan = getPrefs;
+    }
   }
   
   void _openScanner() async {
