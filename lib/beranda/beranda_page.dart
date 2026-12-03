@@ -99,27 +99,37 @@ class _BerandaPageState extends State<BerandaPage> {
     super.dispose();
   }
 
+  Future<void> _refresh() async {
+    setState(() {
+      _loadHistory();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
       bottom: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 120),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 16,
-          children: [
-            const _BerandaHeader(),
-            const _DashboardGrid(),
-            _JoinSplitBillCard(linkController: _linkController),
-            _RiwayatSection(
-              searchController: _searchController,
-              items: _history,
-              loading: _loading,
-            ),
-          ],
+      child: RefreshIndicator(
+        onRefresh: _refresh, 
+          child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 120),
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 16,
+            children: [
+              const _BerandaHeader(),
+              const _DashboardGrid(),
+              _JoinSplitBillCard(linkController: _linkController),
+              _RiwayatSection(
+                searchController: _searchController,
+                items: _history,
+                loading: _loading,
+              ),
+            ],
+          ),
         ),
-      ),
+      ) 
     );
   }
 }
