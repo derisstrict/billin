@@ -5,6 +5,7 @@ import 'package:billin/common/currency_formatter.dart';
 import 'package:billin/common/navbar.dart';
 import 'package:billin/profile/profile_page.dart';
 import 'package:billin/scan/scan_flow.dart';
+import 'package:billin/split_page.dart';
 import 'package:billin/undangan/undangan_benar.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -13,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 // Data model lokal untuk Riwayat Split Bill
 // ─────────────────────────────────────────────
 class _SplitBillHistory {
+  final dynamic historyId;
   final String storeName;
   final String createdBy;
   final String nominal;
@@ -21,6 +23,7 @@ class _SplitBillHistory {
   final int memberCount;
 
   const _SplitBillHistory({
+    required this.historyId,
     required this.storeName,
     required this.createdBy,
     required this.nominal,
@@ -64,6 +67,7 @@ class _SplitBillHistory {
     };
 
     return _SplitBillHistory(
+      historyId: m['id_history'],
       storeName: m['judul_tagihan'] ?? '-',
       createdBy: 'Dibuat oleh Anda',
       nominal: formatRupiah(grandTotal),
@@ -649,92 +653,101 @@ class _RiwayatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: BoxBorder.all(color: CColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 12,
-        children: [
-          // Baris atas: icon toko + nama + nominal & tanggal
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CIconBox(
-                icon: Icons.store_outlined,
-                iconColor: CColors.accent,
-                backgroundColor: CColors.accent.withAlpha(25),
-                size: 44,
-                borderRadius: 10,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return GestureDetector(
+      onTap: item.historyId == null
+            ? null
+            : () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        SplitPage(historyId: item.historyId),
+                  ),
+                );
+              },
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: BoxBorder.all(color: CColors.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            // Baris atas: icon toko + nama + nominal & tanggal
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CIconBox(
+                  icon: Icons.store_outlined,
+                  iconColor: CColors.accent,
+                  backgroundColor: CColors.accent.withAlpha(25),
+                  size: 44,
+                  borderRadius: 10,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 2,
+                    children: [
+                      Text(
+                        item.storeName,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight(700),
+                          color: CColors.text,
+                        ),
+                      ),
+                      Text(
+                        item.createdBy,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: CColors.textGray,
+                          fontWeight: FontWeight(400),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   spacing: 2,
                   children: [
                     Text(
-                      item.storeName,
+                      item.nominal,
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: 14,
                         fontWeight: FontWeight(700),
                         color: CColors.text,
                       ),
                     ),
                     Text(
-                      item.createdBy,
+                      item.date,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 11,
                         color: CColors.textGray,
                         fontWeight: FontWeight(400),
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                spacing: 2,
-                children: [
-                  Text(
-                    item.nominal,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight(700),
-                      color: CColors.text,
-                    ),
-                  ),
-                  Text(
-                    item.date,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: CColors.textGray,
-                      fontWeight: FontWeight(400),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+              ],
+            ),
 
-          // Baris bawah: avatar stack + "Lihat Rincian"
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: _AvatarMemberStack(
-                  label: item.memberLabel,
-                  memberCount: item.memberCount,
+            // Baris bawah: avatar stack + "Lihat Rincian"
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: _AvatarMemberStack(
+                    label: item.memberLabel,
+                    memberCount: item.memberCount,
+                  ),
                 ),
-              ),
-              GestureDetector(
-                onTap: () {},
-                child: Row(
+                Row(
                   mainAxisSize: MainAxisSize.min,
                   spacing: 4,
                   children: [
@@ -753,10 +766,10 @@ class _RiwayatCard extends StatelessWidget {
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

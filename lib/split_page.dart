@@ -20,8 +20,15 @@ class SplitPage extends StatefulWidget {
   final ReceiptData? receipt;
   final String? groupToken;
   final String? memberId;
+  final dynamic historyId;
 
-  const SplitPage({super.key, this.receipt, this.groupToken, this.memberId});
+  const SplitPage({
+    super.key,
+    this.receipt,
+    this.groupToken,
+    this.memberId,
+    this.historyId,
+  });
 
   @override
   State<SplitPage> createState() => _SplitPageState();
@@ -47,6 +54,8 @@ class _SplitPageState extends State<SplitPage> {
   String? _error;
   String? _connectionError;
 
+  bool get _isHistoryMode => widget.historyId != null;
+
   @override
   void initState() {
     super.initState();
@@ -70,6 +79,22 @@ class _SplitPageState extends State<SplitPage> {
     });
 
     try {
+      if (_isHistoryMode) {
+        final group = await _historyService.fetchSplitBill(widget.historyId);
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _group = group;
+          _token = null;
+          _memberId = _resolveHistoryMemberId(group);
+          _lastRevision = group.revision;
+          _loading = false;
+          _isLocalMode = false;
+        });
+        return;
+      }
+
       if (widget.groupToken != null) {
         final group = await _service.fetchGroup(widget.groupToken!);
         if (!mounted) {
@@ -101,11 +126,47 @@ class _SplitPageState extends State<SplitPage> {
         });
       }
       _startPolling();
+    } on HistoryException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _group = null;
+        _loading = false;
+        _error = error.message;
+      });
     } on GroupException catch (error) {
       _useLocalMode(error.message);
     } catch (_) {
+      if (_isHistoryMode) {
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _group = null;
+          _loading = false;
+          _error = 'Terjadi kesalahan saat memuat rincian riwayat.';
+        });
+        return;
+      }
       _useLocalMode('Terjadi kesalahan saat menghubungi server BillIn.');
     }
+  }
+
+  String? _resolveHistoryMemberId(GroupData group) {
+    if (widget.memberId != null) {
+      return widget.memberId;
+    }
+    final normalizedUsername = _username.trim().toLowerCase();
+    if (normalizedUsername.isNotEmpty) {
+      for (final member in group.members) {
+        if (member.name.trim().toLowerCase() == normalizedUsername) {
+          return member.id;
+        }
+      }
+    }
+    return group.host?.id ??
+        (group.members.isNotEmpty ? group.members.first.id : null);
   }
 
   void _useLocalMode(String message) {
@@ -514,10 +575,12 @@ class _SplitPageState extends State<SplitPage> {
 
   @override
   Widget build(BuildContext context) {
+    final pageTitle = _isHistoryMode ? "Rincian Riwayat" : "Split Bill";
+
     if (_loading) {
       return Scaffold(
         backgroundColor: CColors.background,
-        appBar: CAppBar("Split Bill"),
+        appBar: CAppBar(pageTitle),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
@@ -526,7 +589,7 @@ class _SplitPageState extends State<SplitPage> {
     if (group == null) {
       return Scaffold(
         backgroundColor: CColors.background,
-        appBar: CAppBar("Split Bill"),
+        appBar: CAppBar(pageTitle),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -566,7 +629,7 @@ class _SplitPageState extends State<SplitPage> {
 
     return Scaffold(
       backgroundColor: CColors.background,
-      appBar: CAppBar("Split Bill"),
+      appBar: CAppBar(pageTitle),
       body: SingleChildScrollView(
         child: Padding(
           padding: const EdgeInsets.all(20),
@@ -638,7 +701,8 @@ class _SplitPageState extends State<SplitPage> {
                             ],
                           ),
                         ),
-                        if (group.memberById(memberId)?.isHost ?? false)
+                        if (!_isHistoryMode &&
+                            (group.memberById(memberId)?.isHost ?? false))
                           IconButton(
                             onPressed: _saving ? null : _editReceipt,
                             icon: Icon(
@@ -717,30 +781,40 @@ class _SplitPageState extends State<SplitPage> {
                   children: [
                     Row(
                       children: [
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            backgroundColor: CColors.accent,
-                          ),
-                          onPressed: _openMembers,
-                          child: Row(
-                            spacing: 5,
-                            children: [
-                              Icon(
-                                Symbols.manage_accounts,
-                                weight: 600,
-                                size: 20,
-                                color: Colors.white,
-                              ),
-                              const Text(
-                                "Kelola",
-                                style: TextStyle(
-                                  fontSize: 14,
+                        if (_isHistoryMode)
+                          Text(
+                            'Dibuat oleh: Anda',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: CColors.textGray,
+                            ),
+                          )
+                        else
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              backgroundColor: CColors.accent,
+                            ),
+                            onPressed: _openMembers,
+                            child: Row(
+                              spacing: 5,
+                              children: [
+                                Icon(
+                                  Symbols.manage_accounts,
+                                  weight: 600,
+                                  size: 20,
                                   color: Colors.white,
                                 ),
-                              ),
-                            ],
+                                const Text(
+                                  "Kelola",
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
                         const Spacer(),
                         const Icon(Icons.person_outline, size: 18),
                         Text(
@@ -801,10 +875,13 @@ class _SplitPageState extends State<SplitPage> {
                     },
                     totalUnits: group.totalUnitsFor(index),
                     customPortions: customPortions,
-                    canEditPortions: canEditPortions && !_saving,
+                    canEditPortions:
+                        !_isHistoryMode && canEditPortions && !_saving,
                     onEditPortions: () => _editPortions(index),
                     assigned: assigned,
-                    onTap: _saving ? null : () => _toggleItem(index),
+                    onTap: (_isHistoryMode || _saving)
+                        ? null
+                        : () => _toggleItem(index),
                   );
                 }),
               SectionHeading("Hasil"),
@@ -932,45 +1009,47 @@ class _SplitPageState extends State<SplitPage> {
                         style: TextStyle(fontSize: 10, color: CColors.textGray),
                       ),
                     ],
-                    const SizedBox(height: 10),
-                    Material(
-                      color: _savingToSupabase
-                          ? CColors.accent.withAlpha(150)
-                          : CColors.accent,
-                      borderRadius: BorderRadius.circular(10),
-                      child: InkWell(
+                    if (!_isHistoryMode) ...[
+                      const SizedBox(height: 10),
+                      Material(
+                        color: _savingToSupabase
+                            ? CColors.accent.withAlpha(150)
+                            : CColors.accent,
                         borderRadius: BorderRadius.circular(10),
-                        onTap: _savingToSupabase ? null : _saveToSupabase,
-                        child: Padding(
-                          padding: const EdgeInsets.all(8),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              if (_savingToSupabase)
-                                const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: _savingToSupabase ? null : _saveToSupabase,
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                if (_savingToSupabase)
+                                  const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                else
+                                  const Icon(
+                                    Symbols.save,
+                                    weight: 400,
                                     color: Colors.white,
                                   ),
-                                )
-                              else
-                                const Icon(
-                                  Symbols.save,
-                                  weight: 400,
-                                  color: Colors.white,
+                                const SizedBox(width: 5),
+                                Text(
+                                  _savingToSupabase ? "Menyimpan..." : "Simpan",
+                                  style: const TextStyle(color: Colors.white),
                                 ),
-                              const SizedBox(width: 5),
-                              Text(
-                                _savingToSupabase ? "Menyimpan..." : "Simpan",
-                                style: const TextStyle(color: Colors.white),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
