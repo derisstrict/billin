@@ -21,6 +21,9 @@ class _SplitBillHistory {
   final String date;
   final String memberLabel;
   final int memberCount;
+  final int grandTotal;
+  final int myTotal;
+  final DateTime? dateTime;
 
   const _SplitBillHistory({
     required this.historyId,
@@ -30,34 +33,85 @@ class _SplitBillHistory {
     required this.date,
     required this.memberLabel,
     required this.memberCount,
+    required this.grandTotal,
+    required this.myTotal,
+    required this.dateTime,
   });
 
   // Ubah 1 baris data dari Supabase jadi objek ini
-  factory _SplitBillHistory.fromMap(Map<String, dynamic> m) {
+  factory _SplitBillHistory.fromMap(
+    Map<String, dynamic> m, {
+    String? currentUserName,
+  }) {
     final dt = DateTime.tryParse('${m['tanggal']}')?.toLocal();
     final tgl = dt == null ? '-' : '${dt.day}/${dt.month}/${dt.year}';
 
+    final rawMembers = m['anggota'] as List? ?? const [];
+    final memberNames = <String>[];
+    String? firstAnggotaId;
+    String? matchedAnggotaId;
+    final normalizedUser = currentUserName?.trim().toLowerCase() ?? '';
+
+    for (final rawMember in rawMembers) {
+      if (rawMember is! Map) continue;
+      final anggotaId = rawMember['id_anggota']?.toString();
+      final name = (rawMember['nama_anggota'] as String?)?.trim() ?? '';
+      if (anggotaId != null && anggotaId.isNotEmpty) {
+        firstAnggotaId ??= anggotaId;
+        if (normalizedUser.isNotEmpty &&
+            name.toLowerCase() == normalizedUser) {
+          matchedAnggotaId ??= anggotaId;
+        }
+      }
+      if (name.isNotEmpty) {
+        memberNames.add(name);
+      }
+    }
+
+    final myAnggotaId = matchedAnggotaId ?? firstAnggotaId;
+
     final rawItems = m['item'] as List? ?? const [];
     var itemsSubtotal = 0.0;
+    var myItemsSubtotal = 0.0;
+
     for (final rawItem in rawItems) {
       if (rawItem is! Map) continue;
       final qty = (rawItem['jumlah_beli'] as num?)?.toDouble() ?? 0;
       final price = (rawItem['harga_satuan'] as num?)?.toDouble() ?? 0;
-      itemsSubtotal += qty * price;
+      final itemTotal = qty * price;
+      itemsSubtotal += itemTotal;
+
+      if (myAnggotaId != null) {
+        final rawDetails = rawItem['detail_pembelian'] as List? ?? const [];
+        var totalUnits = 0.0;
+        var myUnits = 0.0;
+        for (final rawDetail in rawDetails) {
+          if (rawDetail is! Map) continue;
+          final units = (rawDetail['jumlah_porsi'] as num?)?.toDouble() ?? 0;
+          if (units <= 0) continue;
+          totalUnits += units;
+          if (rawDetail['id_anggota']?.toString() == myAnggotaId) {
+            myUnits += units;
+          }
+        }
+        if (totalUnits > 0 && myUnits > 0) {
+          myItemsSubtotal += itemTotal * (myUnits / totalUnits);
+        }
+      }
     }
+
     final pajak = (m['pajak'] as num?)?.toDouble() ?? 0;
     final diskon = (m['diskon'] as num?)?.toDouble() ?? 0;
-    final biaya_layanan = (m['biaya_layanan'] as num?)?.toDouble() ?? 0;
-    final grandTotal = (itemsSubtotal + pajak + biaya_layanan - diskon).round();
+    final biayaLayanan = (m['biaya_layanan'] as num?)?.toDouble() ?? 0;
+    final grandTotal = (itemsSubtotal + pajak + biayaLayanan - diskon).round();
 
-    final rawMembers = m['anggota'] as List? ?? const [];
-    final memberNames = <String>[];
-    for (final rawMember in rawMembers) {
-      if (rawMember is! Map) continue;
-      final name = (rawMember['nama_anggota'] as String?)?.trim() ?? '';
-      if (name.isNotEmpty) {
-        memberNames.add(name);
-      }
+    var myTotal = 0;
+    if (myAnggotaId != null && myItemsSubtotal > 0) {
+      final ratio = itemsSubtotal == 0 ? 0.0 : myItemsSubtotal / itemsSubtotal;
+      final myTax = (pajak * ratio).round();
+      final myService = (biayaLayanan * ratio).round();
+      final myDiscount = (diskon * ratio).round();
+      myTotal = (myItemsSubtotal + myTax + myService - myDiscount).round();
     }
 
     final memberLabel = switch (memberNames.length) {
@@ -74,6 +128,77 @@ class _SplitBillHistory {
       date: tgl,
       memberLabel: memberLabel,
       memberCount: memberNames.length,
+      grandTotal: grandTotal,
+      myTotal: myTotal,
+      dateTime: dt,
+    );
+  }
+}
+
+class _DashboardSummary {
+  final int totalExpense;
+  final int monthlyExpense;
+  final int myTotalExpense;
+  final int myMonthlyExpense;
+  final int splitBillCount;
+  final String topStoreName;
+  final int topStoreCount;
+
+  const _DashboardSummary({
+    required this.totalExpense,
+    required this.monthlyExpense,
+    required this.myTotalExpense,
+    required this.myMonthlyExpense,
+    required this.splitBillCount,
+    required this.topStoreName,
+    required this.topStoreCount,
+  });
+
+  factory _DashboardSummary.fromHistory(List<_SplitBillHistory> history) {
+    final now = DateTime.now();
+    var totalExpense = 0;
+    var monthlyExpense = 0;
+    var myTotalExpense = 0;
+    var myMonthlyExpense = 0;
+
+    final storeCounts = <String, int>{};
+    final storeDisplayNames = <String, String>{};
+
+    for (final item in history) {
+      totalExpense += item.grandTotal;
+      myTotalExpense += item.myTotal;
+
+      final dt = item.dateTime;
+      if (dt != null && dt.year == now.year && dt.month == now.month) {
+        monthlyExpense += item.grandTotal;
+        myMonthlyExpense += item.myTotal;
+      }
+
+      final trimmedStore = item.storeName.trim();
+      if (trimmedStore.isNotEmpty && trimmedStore != '-') {
+        final key = trimmedStore.toLowerCase();
+        storeDisplayNames.putIfAbsent(key, () => trimmedStore);
+        storeCounts[key] = (storeCounts[key] ?? 0) + 1;
+      }
+    }
+
+    var topStoreName = '-';
+    var topStoreCount = 0;
+    storeCounts.forEach((key, count) {
+      if (count > topStoreCount) {
+        topStoreCount = count;
+        topStoreName = storeDisplayNames[key] ?? '-';
+      }
+    });
+
+    return _DashboardSummary(
+      totalExpense: totalExpense,
+      monthlyExpense: monthlyExpense,
+      myTotalExpense: myTotalExpense,
+      myMonthlyExpense: myMonthlyExpense,
+      splitBillCount: history.length,
+      topStoreName: topStoreName,
+      topStoreCount: topStoreCount,
     );
   }
 }
@@ -107,19 +232,39 @@ class _BerandaPageState extends State<BerandaPage> {
   Future<void> _loadHistory() async {
     try {
       final client = Supabase.instance.client;
-      final userId = client.auth.currentUser?.id;
-      if (userId == null) return;
+      final user = client.auth.currentUser;
+      final userId = user?.id;
+      if (userId == null) {
+        if (mounted) setState(() => _loading = false);
+        return;
+      }
+
+      final meta = user?.userMetadata;
+      final displayName = (meta?['displayName'] as String?)?.trim();
+      final emailPrefix = (user?.email ?? '').split('@').first;
+      final currentUserName =
+          (displayName != null && displayName.isNotEmpty)
+              ? displayName
+              : emailPrefix;
 
       final data = await client
           .from('history')
-          .select('*, anggota(nama_anggota), item(jumlah_beli, harga_satuan)')
+          .select(
+            '*, anggota(id_anggota, nama_anggota), '
+            'item(jumlah_beli, harga_satuan, detail_pembelian(id_anggota, jumlah_porsi))',
+          )
           .eq('id_user', userId)
           .order('tanggal', ascending: false);
 
       if (!mounted) return;
       setState(() {
         _history = data
-            .map<_SplitBillHistory>(_SplitBillHistory.fromMap)
+            .map<_SplitBillHistory>(
+              (m) => _SplitBillHistory.fromMap(
+                m,
+                currentUserName: currentUserName,
+              ),
+            )
             .toList();
         _loading = false;
       });
@@ -136,14 +281,12 @@ class _BerandaPageState extends State<BerandaPage> {
     super.dispose();
   }
 
-  Future<void> _refresh() async {
-    setState(() {
-      _loadHistory();
-    });
-  }
+  Future<void> _refresh() => _loadHistory();
 
   @override
   Widget build(BuildContext context) {
+    final summary = _DashboardSummary.fromHistory(_history);
+
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
@@ -156,7 +299,7 @@ class _BerandaPageState extends State<BerandaPage> {
             spacing: 16,
             children: [
               const _BerandaHeader(),
-              const _DashboardGrid(),
+              _DashboardGrid(summary: summary),
               _JoinSplitBillCard(linkController: _linkController),
               _RiwayatSection(
                 searchController: _searchController,
@@ -241,48 +384,63 @@ class _BerandaHeader extends StatelessWidget {
 // B. Dashboard Summary (Grid 2x2)
 // ─────────────────────────────────────────────
 class _DashboardGrid extends StatelessWidget {
-  const _DashboardGrid();
+  final _DashboardSummary summary;
+
+  const _DashboardGrid({required this.summary});
 
   @override
   Widget build(BuildContext context) {
     return Column(
       spacing: 12,
-      children: const [
-        Row(
-          spacing: 12,
-          children: [
-            Expanded(
-              child: _SummaryCard(
-                icon: Icons.account_balance_wallet_outlined,
-                label: 'Total pengeluaran',
-                mainValue: 'Rp. 2.090.158',
-                sub1: 'Bulan ini',
-                sub2: 'Rp. 421.550',
+      children: [
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              Expanded(
+                child: _SummaryCard(
+                  icon: Icons.account_balance_wallet_outlined,
+                  label: 'Total pengeluaran',
+                  mainValue: formatRupiah(summary.totalExpense),
+                  sub1: 'Bulan ini',
+                  sub2: formatRupiah(summary.monthlyExpense),
+                ),
               ),
-            ),
-            Expanded(
-              child: _SummaryCard(
-                icon: Icons.credit_card_outlined,
-                label: 'Total pengeluaran kamu',
-                mainValue: 'Rp. 351.500',
-                sub1: 'Bulan ini',
-                sub2: 'Rp. 91.550',
+              Expanded(
+                child: _SummaryCard(
+                  icon: Icons.credit_card_outlined,
+                  label: 'Total pengeluaran kamu',
+                  mainValue: formatRupiah(summary.myTotalExpense),
+                  sub1: 'Bulan ini',
+                  sub2: formatRupiah(summary.myMonthlyExpense),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-        Row(
-          spacing: 12,
-          children: [
-            Expanded(
-              child: _SummaryCard(
-                icon: Icons.receipt_long_outlined,
-                label: 'Total Split Bill',
-                mainValue: '34 kali',
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              Expanded(
+                child: _SummaryCard(
+                  icon: Icons.receipt_long_outlined,
+                  label: 'Total Split Bill',
+                  mainValue: '${summary.splitBillCount} kali',
+                ),
               ),
-            ),
-            Expanded(child: _SubscriptionCard()),
-          ],
+              Expanded(
+                child: _SubscriptionCard(
+                  countLabel: '${summary.topStoreCount}x',
+                  storeLabel: summary.topStoreCount > 0
+                      ? 'di ${summary.topStoreName}'
+                      : 'Belum ada',
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -331,7 +489,7 @@ class _SummaryCard extends StatelessWidget {
               children: [
                 Text(
                   label,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
@@ -339,14 +497,17 @@ class _SummaryCard extends StatelessWidget {
                     fontWeight: FontWeight(400),
                   ),
                 ),
-                Text(
-                  mainValue,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight(700),
-                    color: CColors.text,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    mainValue,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight(700),
+                      color: CColors.text,
+                    ),
                   ),
                 ),
                 if (sub1 != null)
@@ -359,12 +520,17 @@ class _SummaryCard extends StatelessWidget {
                     ),
                   ),
                 if (sub2 != null)
-                  Text(
-                    sub2!,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight(600),
-                      color: CColors.text,
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      sub2!,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight(600),
+                        color: CColors.text,
+                      ),
                     ),
                   ),
               ],
@@ -377,7 +543,13 @@ class _SummaryCard extends StatelessWidget {
 }
 
 class _SubscriptionCard extends StatelessWidget {
-  const _SubscriptionCard();
+  final String countLabel;
+  final String storeLabel;
+
+  const _SubscriptionCard({
+    required this.countLabel,
+    required this.storeLabel,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -399,7 +571,7 @@ class _SubscriptionCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
-              '12x',
+              countLabel,
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight(700),
@@ -414,7 +586,7 @@ class _SubscriptionCard extends StatelessWidget {
               children: [
                 Text(
                   'Tempat Langganan',
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
@@ -423,8 +595,8 @@ class _SubscriptionCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  'di Toko Roti Ceri',
-                  maxLines: 1,
+                  storeLabel,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 13,
@@ -583,7 +755,7 @@ class _RiwayatSection extends StatelessWidget {
               ),
             ),
             Text(
-              'Semua (18)',
+              'Semua (${items.length})',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight(600),
