@@ -738,79 +738,109 @@ class _RiwayatSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 12,
-      children: [
-        // Judul & "Semua (18)"
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Riwayat Split Bill',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight(700),
-                color: CColors.text,
-              ),
-            ),
-            Text(
-              'Semua (${items.length})',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight(600),
-                color: CColors.accent,
-              ),
-            ),
-          ],
-        ),
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: searchController,
+      builder: (context, searchValue, _) {
+        final query = searchValue.text.trim().toLowerCase();
+        final filteredItems = query.isEmpty
+            ? items
+            : items
+                .where((item) => item.storeName.toLowerCase().contains(query))
+                .toList();
 
-        // Search bar + filter icon
-        Container(
-          height: 48,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: BoxBorder.all(color: CColors.border),
-          ),
-          child: Row(
-            children: [
-              const SizedBox(width: 12),
-              Icon(Icons.search, color: CColors.accent, size: 22),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: searchController,
-                  style: TextStyle(fontSize: 13, color: CColors.text),
-                  decoration: InputDecoration(
-                    hintText: 'Cari judul tagihan',
-                    hintStyle: TextStyle(
-                      fontSize: 13,
-                      color: CColors.textGray,
-                      fontWeight: FontWeight(400),
-                    ),
-                    border: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            // Judul & jumlah riwayat
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Riwayat Split Bill',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight(700),
+                    color: CColors.text,
                   ),
                 ),
-              ),
-              Icon(Icons.tune_rounded, color: CColors.textGray, size: 20),
-              const SizedBox(width: 12),
-            ],
-          ),
-        ),
+                Text(
+                  query.isEmpty
+                      ? 'Semua (${items.length})'
+                      : 'Ditemukan (${filteredItems.length})',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight(600),
+                    color: CColors.accent,
+                  ),
+                ),
+              ],
+            ),
 
-        // List riwayat
-        if (loading)
-          const Center(child: CircularProgressIndicator())
-        else if (items.isEmpty)
-          const Center(child: Text('Belum ada riwayat'))
-        else
-          Column(
-            spacing: 10,
-            children: items.map((item) => _RiwayatCard(item: item)).toList(),
-          ),
-      ],
+            // Search bar + clear + filter icon
+            Container(
+              height: 48,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: BoxBorder.all(color: CColors.border),
+              ),
+              child: Row(
+                children: [
+                  const SizedBox(width: 12),
+                  Icon(Icons.search, color: CColors.accent, size: 22),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: searchController,
+                      textInputAction: TextInputAction.search,
+                      style: TextStyle(fontSize: 13, color: CColors.text),
+                      decoration: InputDecoration(
+                        hintText: 'Cari judul tagihan',
+                        hintStyle: TextStyle(
+                          fontSize: 13,
+                          color: CColors.textGray,
+                          fontWeight: FontWeight(400),
+                        ),
+                        border: InputBorder.none,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                  ),
+                  if (searchValue.text.isNotEmpty) ...[
+                    GestureDetector(
+                      onTap: searchController.clear,
+                      child: Icon(
+                        Icons.close_rounded,
+                        color: CColors.textGray,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Icon(Icons.tune_rounded, color: CColors.textGray, size: 20),
+                  const SizedBox(width: 12),
+                ],
+              ),
+            ),
+
+            // List riwayat
+            if (loading)
+              const Center(child: CircularProgressIndicator())
+            else if (items.isEmpty)
+              const Center(child: Text('Belum ada riwayat'))
+            else if (filteredItems.isEmpty)
+              const Center(child: Text('Tidak ada tagihan yang cocok'))
+            else
+              Column(
+                spacing: 10,
+                children: filteredItems
+                    .map((item) => _RiwayatCard(item: item))
+                    .toList(),
+              ),
+          ],
+        );
+      },
     );
   }
 }
