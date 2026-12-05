@@ -7,8 +7,10 @@ import 'package:billin/profile/profile_page.dart';
 import 'package:billin/scan/scan_flow.dart';
 import 'package:billin/service/active_session_service.dart';
 import 'package:billin/service/group_service.dart';
+import 'package:billin/service/history_service.dart';
 import 'package:billin/split_page.dart';
 import 'package:billin/undangan/undangan_benar.dart';
+import 'package:billin/undangan/undangan_salah.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -277,6 +279,17 @@ class _BerandaPageState extends State<BerandaPage> {
     try {
       final latest = await GroupService().fetchGroup(token);
       if (latest.isClosed) {
+        final isHost = latest.memberById(session.memberId)?.isHost ?? false;
+        if (!isHost) {
+          try {
+            final saved = await HistoryService().saveClosedGroupIfNeeded(latest);
+            if (saved && mounted) {
+              await _loadHistory();
+            }
+          } catch (_) {
+            // Do not block clearing closed active session if saving fails.
+          }
+        }
         await ActiveSplitSessionService.clear();
       } else {
         await ActiveSplitSessionService.save(
@@ -366,7 +379,10 @@ class _BerandaPageState extends State<BerandaPage> {
             children: [
               const _BerandaHeader(),
               _DashboardGrid(summary: summary),
-              _JoinSplitBillCard(linkController: _linkController),
+              _JoinSplitBillCard(
+                linkController: _linkController,
+                onJoined: _refresh,
+              ),
               _RiwayatSection(
                 searchController: _searchController,
                 items: _history,
@@ -683,10 +699,120 @@ class _SubscriptionCard extends StatelessWidget {
 // ─────────────────────────────────────────────
 // C. Join Split Bill Card
 // ─────────────────────────────────────────────
-class _JoinSplitBillCard extends StatelessWidget {
+class _JoinSplitBillCard extends StatefulWidget {
   final TextEditingController linkController;
+  final Future<void> Function()? onJoined;
 
-  const _JoinSplitBillCard({required this.linkController});
+  const _JoinSplitBillCard({
+    required this.linkController,
+    this.onJoined,
+  });
+
+  @override
+  State<_JoinSplitBillCard> createState() => _JoinSplitBillCardState();
+}
+
+class _JoinSplitBillCardState extends State<_JoinSplitBillCard> {
+  final GroupService _groupService = GroupService();
+  bool _searching = false;
+
+  String _currentUserName() {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return '';
+    final meta = user.userMetadata;
+    final displayName = (meta?['displayName'] as String?)?.trim();
+    if (displayName != null && displayName.isNotEmpty) {
+      return displayName;
+    }
+    return (user.email ?? '').split('@').first.trim();
+  }
+
+  Future<void> _findGroup() async {
+    if (_searching) return;
+    final input = widget.linkController.text.trim();
+    if (input.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Masukkan link atau token undangan terlebih dahulu.'),
+          ),
+        );
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    setState(() => _searching = true);
+
+    try {
+      final group = await _groupService.resolveLink(input);
+      if (!mounted) return;
+
+      if (group.isClosed) {
+        await showUndanganSalahDialog(
+          context,
+          title: 'Sesi Telah Berakhir',
+          message: 'Sesi split bill ini sudah dihentikan oleh host.',
+        );
+        return;
+      }
+
+      final activeSession = ActiveSplitSessionService.notifier.value;
+      final existingMemberId =
+          (activeSession != null &&
+                  activeSession.token == group.token &&
+                  activeSession.memberId != null &&
+                  group.memberById(activeSession.memberId) != null)
+              ? activeSession.memberId
+              : null;
+
+      await showUndanganBenarDialog(
+        context,
+        group: group,
+        initialMemberName: _currentUserName(),
+        alreadyJoined: existingMemberId != null,
+        onJoin: (memberName) async {
+          String targetMemberId;
+          var targetGroup = group;
+
+          if (existingMemberId != null) {
+            targetMemberId = existingMemberId;
+          } else {
+            final created = await _groupService.addMember(
+              group.token,
+              memberName,
+            );
+            targetMemberId = created.memberId;
+            targetGroup = created.group;
+          }
+
+          if (!mounted) return;
+          Navigator.of(context).pop();
+          widget.linkController.clear();
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => SplitPage(
+                groupToken: targetGroup.token,
+                memberId: targetMemberId,
+                initialGroup: targetGroup,
+              ),
+            ),
+          );
+          await widget.onJoined?.call();
+        },
+      );
+    } on GroupException catch (error) {
+      if (!mounted) return;
+      await showUndanganSalahDialog(context, message: error.message);
+    } catch (_) {
+      if (!mounted) return;
+      await showUndanganSalahDialog(context);
+    } finally {
+      if (mounted) {
+        setState(() => _searching = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -719,7 +845,7 @@ class _JoinSplitBillCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      'Masukkan link undangan yang dibagikan oleh teman anda',
+                      'Masukkan link atau token undangan dari teman anda',
                       style: TextStyle(
                         fontSize: 11,
                         color: CColors.textGray,
@@ -742,10 +868,13 @@ class _JoinSplitBillCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: TextField(
-                    controller: linkController,
+                    controller: widget.linkController,
+                    enabled: !_searching,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (_) => _findGroup(),
                     style: TextStyle(fontSize: 13, color: CColors.text),
                     decoration: InputDecoration(
-                      hintText: 'www.linkundanganmakan.com',
+                      hintText: 'Link undangan atau token sesi',
                       hintStyle: TextStyle(
                         fontSize: 12,
                         color: CColors.textGray,
@@ -763,9 +892,7 @@ class _JoinSplitBillCard extends StatelessWidget {
               SizedBox(
                 height: 44,
                 child: ElevatedButton(
-                  onPressed: () {
-                    showUndanganBenarDialog(context);
-                  },
+                  onPressed: _searching ? null : _findGroup,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: CColors.accent,
                     foregroundColor: Colors.white,
@@ -775,10 +902,22 @@ class _JoinSplitBillCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10),
                     ),
                   ),
-                  child: const Text(
-                    'Temukan',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
+                  child: _searching
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text(
+                          'Temukan',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                 ),
               ),
             ],

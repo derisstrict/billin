@@ -2,9 +2,16 @@ import 'package:billin/common/c_colors.dart';
 import 'package:flutter/material.dart';
 
 class UndanganSalahDialog extends StatelessWidget {
+  final String title;
+  final String message;
   final VoidCallback? onClose;
 
-  const UndanganSalahDialog({super.key, this.onClose});
+  const UndanganSalahDialog({
+    super.key,
+    this.title = 'Split Bill Tidak Ditemukan',
+    this.message = 'Link yang anda masukkan tidak dapat ditemukan',
+    this.onClose,
+  });
 
   Widget _buildHeader() {
     return Column(
@@ -37,7 +44,7 @@ class UndanganSalahDialog extends StatelessWidget {
         ),
         SizedBox(height: 16),
         Text(
-          "Split Bill Tidak Ditemukan",
+          title,
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 18,
@@ -47,7 +54,7 @@ class UndanganSalahDialog extends StatelessWidget {
         ),
         SizedBox(height: 8),
         Text(
-          "Link yang anda masukkan tidak dapat ditemukan",
+          message,
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 14,
@@ -105,6 +112,8 @@ class UndanganSalahDialog extends StatelessWidget {
 
 Future<T?> showUndanganSalahDialog<T>(
   BuildContext context, {
+  String title = 'Split Bill Tidak Ditemukan',
+  String message = 'Link yang anda masukkan tidak dapat ditemukan',
   VoidCallback? onClose,
   bool barrierDismissible = true,
 }) {
@@ -112,6 +121,10 @@ Future<T?> showUndanganSalahDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
     barrierColor: Color(0x66000000),
-    builder: (context) => UndanganSalahDialog(onClose: onClose),
+    builder: (context) => UndanganSalahDialog(
+      title: title,
+      message: message,
+      onClose: onClose,
+    ),
   );
 }

@@ -65,6 +65,12 @@ class _SplitPageState extends State<SplitPage> {
   bool get _isHistoryMode => widget.historyId != null;
   bool get _isSessionClosed => _group?.isClosed ?? false;
   bool get _isReadOnly => _isHistoryMode || _isSessionClosed;
+  bool get _isHost {
+    final group = _group;
+    if (group == null) return false;
+    if (_isLocalMode) return true;
+    return group.memberById(_memberId)?.isHost ?? false;
+  }
 
   @override
   void initState() {
@@ -132,6 +138,7 @@ class _SplitPageState extends State<SplitPage> {
         });
         await _persistSession(group);
         if (group.isClosed) {
+          await _saveClosedJoinedSession(group);
           return;
         }
       } else if (widget.initialGroup != null &&
@@ -283,8 +290,9 @@ class _SplitPageState extends State<SplitPage> {
         await _persistSession(group);
         if (group.isClosed) {
           _pollTimer?.cancel();
+          final savedToHistory = await _saveClosedJoinedSession(group);
           if (justClosed && mounted) {
-            _showSessionClosedDialog();
+            _showSessionClosedDialog(savedToHistory: savedToHistory);
           }
         }
       } else if (_connectionError != null) {
@@ -297,8 +305,28 @@ class _SplitPageState extends State<SplitPage> {
     }
   }
 
-  void _showSessionClosedDialog() {
-    _showMessage('Sesi split bill telah dihentikan dan disimpan oleh host.');
+  Future<bool> _saveClosedJoinedSession(GroupData group) async {
+    if (_isHost || _isHistoryMode || _historySaved || !group.isClosed) {
+      return false;
+    }
+    if (Supabase.instance.client.auth.currentUser == null) {
+      return false;
+    }
+    try {
+      final saved = await _historyService.saveClosedGroupIfNeeded(group);
+      _historySaved = true;
+      return saved;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _showSessionClosedDialog({bool savedToHistory = false}) {
+    _showMessage(
+      savedToHistory
+          ? 'Sesi dihentikan oleh host dan disimpan ke riwayat kamu.'
+          : 'Sesi split bill telah dihentikan dan disimpan oleh host.',
+    );
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -309,8 +337,11 @@ class _SplitPageState extends State<SplitPage> {
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         ),
         content: Text(
-          'Host telah menyimpan dan menghentikan sesi split bill ini. '
-          'Kamu masih dapat melihat rincian akhir pengeluaran.',
+          savedToHistory
+              ? 'Host telah menyimpan dan menghentikan sesi split bill ini. '
+                  'Tagihan juga telah disimpan ke riwayat akun kamu.'
+              : 'Host telah menyimpan dan menghentikan sesi split bill ini. '
+                  'Kamu masih dapat melihat rincian akhir pengeluaran.',
           style: TextStyle(fontSize: 13, color: CColors.textGray),
         ),
         actions: [
@@ -568,6 +599,7 @@ class _SplitPageState extends State<SplitPage> {
         );
       }
       _pollTimer?.cancel();
+      await _historyService.markGroupSaved(closedGroup.token);
       await ActiveSplitSessionService.clear();
       if (!mounted) {
         return;
@@ -957,6 +989,15 @@ class _SplitPageState extends State<SplitPage> {
                               color: CColors.textGray,
                             ),
                           )
+                        else if (!_isHost)
+                          Text(
+                            'Host: ${group.host?.name ?? '-'}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: CColors.textGray,
+                            ),
+                          )
                         else
                           TextButton(
                             style: TextButton.styleFrom(
@@ -1176,7 +1217,7 @@ class _SplitPageState extends State<SplitPage> {
                         style: TextStyle(fontSize: 10, color: CColors.textGray),
                       ),
                     ],
-                    if (!_isReadOnly) ...[
+                    if (!_isReadOnly && _isHost) ...[
                       const SizedBox(height: 10),
                       Material(
                         color: _savingToSupabase

@@ -1,5 +1,6 @@
 import 'package:billin/model/group.dart';
 import 'package:billin/model/receipt.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class HistoryException implements Exception {
@@ -248,6 +249,41 @@ class HistoryService {
         'Terjadi kesalahan saat memuat rincian riwayat.',
       );
     }
+  }
+
+  static String _savedTokensKey(String userId) =>
+      'billin_saved_group_tokens_$userId';
+
+  /// Records [token] as already saved to Supabase for the current user.
+  Future<void> markGroupSaved(String token) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null || token.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final key = _savedTokensKey(userId);
+    final saved = prefs.getStringList(key) ?? const <String>[];
+    if (saved.contains(token)) return;
+    await prefs.setStringList(key, [...saved, token]);
+  }
+
+  /// Saves a closed [group] to Supabase if the user is logged in and this
+  /// session token has not already been saved for the current user.
+  ///
+  /// Returns `true` if a new history record was created.
+  Future<bool> saveClosedGroupIfNeeded(GroupData group) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null || group.token.isEmpty || !group.isClosed) {
+      return false;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final key = _savedTokensKey(userId);
+    final saved = prefs.getStringList(key) ?? const <String>[];
+    if (saved.contains(group.token)) {
+      return false;
+    }
+
+    await saveSplitBill(group);
+    await prefs.setStringList(key, [...saved, group.token]);
+    return true;
   }
 
   static num _toJsonNum(num value) {

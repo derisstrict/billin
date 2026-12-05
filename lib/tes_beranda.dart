@@ -1,4 +1,6 @@
 import 'package:billin/common/c_colors.dart';
+import 'package:billin/model/group.dart';
+import 'package:billin/model/receipt.dart';
 import 'package:billin/undangan/undangan_benar.dart';
 import 'package:billin/undangan/undangan_salah.dart';
 import 'package:flutter/material.dart';
@@ -18,7 +20,10 @@ class TesBeranda extends StatelessWidget {
             children: [
               ElevatedButton(
                 onPressed: () {
-                  showUndanganBenarDialog(context);
+                  showUndanganBenarDialog(
+                    context,
+                    group: GroupData.local(ReceiptData.demo()),
+                  );
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: CColors.accent,
