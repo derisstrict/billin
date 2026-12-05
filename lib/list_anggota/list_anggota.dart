@@ -6,6 +6,7 @@ import 'package:billin/common/c_container.dart';
 import 'package:billin/common/section_heading.dart';
 import 'package:billin/list_anggota/card_anggota.dart';
 import 'package:billin/model/group.dart';
+import 'package:billin/service/active_session_service.dart';
 import 'package:billin/service/group_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -33,6 +34,7 @@ class _ListAnggotaState extends State<ListAnggota> {
   Timer? _pollTimer;
   bool _loading = true;
   bool _adding = false;
+  bool _closing = false;
   String? _removingMemberId;
   String? _error;
   String? _connectionError;
@@ -42,7 +44,7 @@ class _ListAnggotaState extends State<ListAnggota> {
     super.initState();
     _load(initial: true);
     _pollTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) {
-      if (_adding || _removingMemberId != null) {
+      if (_adding || _closing || _removingMemberId != null) {
         return;
       }
       _load();
@@ -192,6 +194,75 @@ class _ListAnggotaState extends State<ListAnggota> {
     } finally {
       if (mounted) {
         setState(() => _removingMemberId = null);
+      }
+    }
+  }
+
+  Future<void> _closeSession() async {
+    final group = _group;
+    final memberId = widget.currentMemberId;
+    if (group == null || group.isClosed || _closing || memberId == null) {
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: const Text(
+          'Hentikan Sesi',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        content: Text(
+          'Apakah kamu yakin ingin menghentikan sesi split bill ini tanpa '
+          'menyimpannya?',
+          style: TextStyle(fontSize: 13, color: CColors.textGray),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal',
+              style: TextStyle(
+                color: Colors.black
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('Hentikan', style: TextStyle(color: CColors.danger)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) {
+      return;
+    }
+
+    setState(() => _closing = true);
+
+    try {
+      final closedGroup = await _service.closeGroup(
+        token: widget.groupToken,
+        memberId: memberId,
+      );
+      _pollTimer?.cancel();
+      await ActiveSplitSessionService.clear();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _group = closedGroup;
+        _connectionError = null;
+      });
+      _showMessage('Sesi split bill telah dihentikan tanpa disimpan.');
+      Navigator.of(context).pop(true);
+    } on GroupException catch (error) {
+      _showMessage(error.message);
+    } finally {
+      if (mounted) {
+        setState(() => _closing = false);
       }
     }
   }
@@ -524,7 +595,8 @@ class _ListAnggotaState extends State<ListAnggota> {
               ),
               Column(
                 spacing: 5,
-                children: group.members.map((member) {
+                children: 
+                group.members.map((member) {
                   final isMe = member.id == widget.currentMemberId;
                   final canDelete =
                       !group.isClosed &&
@@ -540,6 +612,65 @@ class _ListAnggotaState extends State<ListAnggota> {
                   );
                 }).toList(),
               ),
+              SectionHeading("Sesi Split Bill"),
+              CContainer(
+                child: Column(
+                  spacing: 10,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text("Hentikan sesi split bill",
+                          style: TextStyle(
+                            fontWeight: FontWeight(600),
+                            fontSize: 14
+                          ),
+                        ),
+                        Text("Berhentikan sesi split bill tanpa menyimpannya. Semua orang yang join akan diberi notifikasi dan hasil split bill tidak dapat dimodifikasi lagi.",
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: CColors.textGray
+                          ),
+                        )
+                      ],
+                    ),
+                    SizedBox(
+                      width: double.infinity,
+                      child: TextButton(
+                        onPressed:
+                            (group.isClosed ||
+                                    _closing ||
+                                    !(group
+                                            .memberById(widget.currentMemberId)
+                                            ?.isHost ??
+                                        false))
+                                ? null
+                                : _closeSession,
+                        style: TextButton.styleFrom(
+                          backgroundColor: CColors.danger,
+                          disabledBackgroundColor: CColors.danger.withAlpha(
+                            100,
+                          ),
+                        ),
+                        child: _closing
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                "Hentikan Sesi",
+                                style: TextStyle(color: Colors.white),
+                              ),
+                      ),
+                    )
+                  ],
+                )
+                
+              )
             ],
           ),
         ),

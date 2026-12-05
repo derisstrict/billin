@@ -487,17 +487,26 @@ class _SplitPageState extends State<SplitPage> {
     }
   }
 
-  void _openMembers() {
+  Future<void> _openMembers() async {
     if (_isLocalMode || _token == null) {
       _showMessage('Kelola anggota membutuhkan koneksi ke server BillIn.');
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
+    final closedByHost = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
         builder: (_) =>
             ListAnggota(groupToken: _token!, currentMemberId: _memberId),
       ),
     );
+    if (closedByHost == true && mounted) {
+      _pollTimer?.cancel();
+      await ActiveSplitSessionService.clear();
+      setState(() {
+        if (_group != null) {
+          _group = _group!.copyWith(status: 'closed');
+        }
+      });
+    }
   }
 
   Future<void> _editReceipt() async {
