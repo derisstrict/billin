@@ -836,7 +836,7 @@ class _SplitPageState extends State<SplitPage> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Sesi split bill telah dihentikan dan disimpan. Perubahan sudah dikunci.',
+                          'Sesi split bill telah dihentikan dan perubahan sudah dikunci.',
                           style: TextStyle(fontSize: 12, color: CColors.accent),
                         ),
                       ),
