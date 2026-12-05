@@ -1492,7 +1492,7 @@ class _PortionsSheetState extends State<_PortionsSheet> {
                       ),
                     ),
                     SizedBox(
-                      width: 45,
+                      width: 75,
                       child: TextField(
                         controller: _controllers[member.id],
                         textAlign: TextAlign.center,
