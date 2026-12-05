@@ -6,6 +6,7 @@ import 'package:billin/common/date_formatter.dart';
 import 'package:billin/hasil_scan/item_card.dart';
 import 'package:billin/model/receipt.dart';
 import 'package:billin/model/receipt_validation.dart';
+import 'package:billin/service/active_session_service.dart';
 import 'package:billin/split_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -26,6 +27,8 @@ class HasilScan extends StatefulWidget {
 
 class _HasilScanState extends State<HasilScan> {
   late ReceiptData _receipt = widget.receipt;
+  bool _hasStartedSplitSession = false;
+  bool _receiptEditedSinceSplit = false;
 
   Future<void> _addItem() async {
     final result = await showDialog<_EditItemResult>(
@@ -49,6 +52,7 @@ class _HasilScanState extends State<HasilScan> {
       ..add(created.copyWith(id: nextId));
     setState(() {
       _receipt = _receipt.copyWith(items: updatedItems);
+      _receiptEditedSinceSplit = true;
     });
   }
 
@@ -71,6 +75,7 @@ class _HasilScanState extends State<HasilScan> {
     }
     setState(() {
       _receipt = _receipt.copyWith(items: updatedItems);
+      _receiptEditedSinceSplit = true;
     });
   }
 
@@ -91,6 +96,7 @@ class _HasilScanState extends State<HasilScan> {
         merchantName: updated.merchantName,
         date: updated.date,
       );
+      _receiptEditedSinceSplit = true;
     });
   }
 
@@ -112,6 +118,7 @@ class _HasilScanState extends State<HasilScan> {
 
     setState(() {
       _receipt = onSave(updated);
+      _receiptEditedSinceSplit = true;
     });
   }
 
@@ -493,14 +500,32 @@ class _HasilScanState extends State<HasilScan> {
                 color: CColors.accent,
                 borderRadius: BorderRadius.circular(10),
                 child: InkWell(
-                  onTap: () {
+                  onTap: () async {
                     if (widget.isEditMode) {
                       Navigator.of(context).pop(receipt);
                       return;
                     }
-                    Navigator.of(context).push(
+                    final activeSession = _hasStartedSplitSession
+                        ? ActiveSplitSessionService.notifier.value
+                        : null;
+                    final shouldSync =
+                        activeSession != null && _receiptEditedSinceSplit;
+                    _hasStartedSplitSession = true;
+                    _receiptEditedSinceSplit = false;
+
+                    await Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => SplitPage(receipt: receipt),
+                        builder: (_) => activeSession != null
+                            ? SplitPage(
+                                receipt: receipt,
+                                groupToken: activeSession.token,
+                                memberId: activeSession.memberId,
+                                initialGroup: activeSession.token == null
+                                    ? activeSession.group
+                                    : null,
+                                syncReceiptOnStart: shouldSync,
+                              )
+                            : SplitPage(receipt: receipt),
                       ),
                     );
                   },

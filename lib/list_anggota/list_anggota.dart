@@ -69,12 +69,19 @@ class _ListAnggotaState extends State<ListAnggota> {
       if (!mounted) {
         return;
       }
+      final justClosed = !(_group?.isClosed ?? false) && group.isClosed;
       setState(() {
         _group = group;
         _loading = false;
         _error = null;
         _connectionError = null;
       });
+      if (group.isClosed) {
+        _pollTimer?.cancel();
+        if (justClosed) {
+          _showMessage('Sesi split bill telah dihentikan dan disimpan oleh host.');
+        }
+      }
     } on GroupException catch (error) {
       if (!mounted) {
         return;
@@ -278,6 +285,31 @@ class _ListAnggotaState extends State<ListAnggota> {
                     ],
                   ),
                 ),
+              if (group.isClosed)
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: CColors.accent.withAlpha(20),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: CColors.accent.withAlpha(60)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.check_circle_outline_rounded,
+                        color: CColors.accent,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Sesi split bill telah dihentikan dan disimpan. Daftar anggota dikunci.',
+                          style: TextStyle(fontSize: 12, color: CColors.accent),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               if (_adding || _removingMemberId != null)
                 LinearProgressIndicator(
                   minHeight: 2,
@@ -421,9 +453,10 @@ class _ListAnggotaState extends State<ListAnggota> {
                             ),
                             child: TextField(
                               controller: _nameController,
+                              enabled: !group.isClosed,
                               textInputAction: TextInputAction.done,
                               onSubmitted: (_) {
-                                if (!_adding) {
+                                if (!_adding && !group.isClosed) {
                                   _addMember();
                                 }
                               },
@@ -443,7 +476,8 @@ class _ListAnggotaState extends State<ListAnggota> {
                           ),
                         ),
                         ElevatedButton(
-                          onPressed: _adding ? null : _addMember,
+                          onPressed:
+                              (_adding || group.isClosed) ? null : _addMember,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: CColors.accent,
                             foregroundColor: Colors.white,
@@ -493,7 +527,10 @@ class _ListAnggotaState extends State<ListAnggota> {
                 children: group.members.map((member) {
                   final isMe = member.id == widget.currentMemberId;
                   final canDelete =
-                      !member.isHost && !isMe && _removingMemberId == null;
+                      !group.isClosed &&
+                      !member.isHost &&
+                      !isMe &&
+                      _removingMemberId == null;
 
                   return CardAnggota(
                     name: '${member.name}${isMe ? ' (Anda)' : ''}',

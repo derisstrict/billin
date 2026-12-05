@@ -1,13 +1,16 @@
 import 'dart:async';
 
+import 'package:billin/beranda/beranda_page.dart';
 import 'package:billin/common/c_app_bar.dart';
 import 'package:billin/common/c_colors.dart';
 import 'package:billin/common/currency_formatter.dart';
 import 'package:billin/common/section_heading.dart';
 import 'package:billin/hasil_scan/hasil_scan.dart';
 import 'package:billin/list_anggota/list_anggota.dart';
+import 'package:billin/main_screen.dart';
 import 'package:billin/model/group.dart';
 import 'package:billin/model/receipt.dart';
+import 'package:billin/service/active_session_service.dart';
 import 'package:billin/service/group_service.dart';
 import 'package:billin/service/history_service.dart';
 import 'package:billin/service/session.dart';
@@ -21,6 +24,8 @@ class SplitPage extends StatefulWidget {
   final String? groupToken;
   final String? memberId;
   final dynamic historyId;
+  final GroupData? initialGroup;
+  final bool syncReceiptOnStart;
 
   const SplitPage({
     super.key,
@@ -28,6 +33,8 @@ class SplitPage extends StatefulWidget {
     this.groupToken,
     this.memberId,
     this.historyId,
+    this.initialGroup,
+    this.syncReceiptOnStart = false,
   });
 
   @override
@@ -50,11 +57,14 @@ class _SplitPageState extends State<SplitPage> {
   bool _loading = true;
   bool _saving = false;
   bool _savingToSupabase = false;
+  bool _historySaved = false;
   bool _isLocalMode = false;
   String? _error;
   String? _connectionError;
 
   bool get _isHistoryMode => widget.historyId != null;
+  bool get _isSessionClosed => _group?.isClosed ?? false;
+  bool get _isReadOnly => _isHistoryMode || _isSessionClosed;
 
   @override
   void initState() {
@@ -96,18 +106,52 @@ class _SplitPageState extends State<SplitPage> {
       }
 
       if (widget.groupToken != null) {
-        final group = await _service.fetchGroup(widget.groupToken!);
+        var group = await _service.fetchGroup(widget.groupToken!);
+        final effectiveMemberId = widget.memberId ?? group.host?.id;
+        if (widget.syncReceiptOnStart &&
+            widget.receipt != null &&
+            !group.isClosed &&
+            effectiveMemberId != null &&
+            (group.memberById(effectiveMemberId)?.isHost ?? false)) {
+          group = await _service.updateReceipt(
+            token: widget.groupToken!,
+            memberId: effectiveMemberId,
+            receipt: widget.receipt!,
+          );
+        }
         if (!mounted) {
           return;
         }
         setState(() {
           _group = group;
           _token = widget.groupToken;
-          _memberId = widget.memberId ?? group.host?.id;
+          _memberId = effectiveMemberId;
           _lastRevision = group.revision;
           _loading = false;
           _isLocalMode = false;
         });
+        await _persistSession(group);
+        if (group.isClosed) {
+          return;
+        }
+      } else if (widget.initialGroup != null &&
+          widget.initialGroup!.token.isEmpty) {
+        final restored = widget.receipt != null && widget.syncReceiptOnStart
+            ? widget.initialGroup!.withReceipt(widget.receipt!)
+            : widget.initialGroup!;
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _group = restored;
+          _token = null;
+          _memberId = widget.memberId ?? restored.host?.id;
+          _lastRevision = restored.revision;
+          _loading = false;
+          _isLocalMode = true;
+        });
+        await _persistSession(restored);
+        return;
       } else {
         final created = await _service.createGroup(
           receipt: _fallbackReceipt,
@@ -124,6 +168,7 @@ class _SplitPageState extends State<SplitPage> {
           _loading = false;
           _isLocalMode = false;
         });
+        await _persistSession(created.group);
       }
       _startPolling();
     } on HistoryException catch (error) {
@@ -173,21 +218,42 @@ class _SplitPageState extends State<SplitPage> {
     if (!mounted) {
       return;
     }
-    final local = GroupData.local(_fallbackReceipt, hostName: _username);
+    final local =
+        widget.initialGroup ??
+        GroupData.local(_fallbackReceipt, hostName: _username);
+    final restored = (widget.syncReceiptOnStart && widget.receipt != null)
+        ? local.withReceipt(widget.receipt!)
+        : local;
     setState(() {
-      _group = local;
+      _group = restored;
       _token = null;
-      _memberId = local.host?.id;
-      _lastRevision = local.revision;
+      _memberId = widget.memberId ?? restored.host?.id;
+      _lastRevision = restored.revision;
       _loading = false;
       _isLocalMode = true;
       _error = message;
     });
+    _persistSession(restored);
+  }
+
+  Future<void> _persistSession(GroupData group) async {
+    if (_isHistoryMode) {
+      return;
+    }
+    if (group.isClosed) {
+      await ActiveSplitSessionService.clear();
+      return;
+    }
+    await ActiveSplitSessionService.save(
+      token: _token,
+      memberId: _memberId,
+      group: group,
+    );
   }
 
   void _startPolling() {
     _pollTimer?.cancel();
-    if (_isLocalMode) {
+    if (_isLocalMode || _isSessionClosed) {
       return;
     }
     _pollTimer = Timer.periodic(
@@ -198,7 +264,7 @@ class _SplitPageState extends State<SplitPage> {
 
   Future<void> _refresh() async {
     final token = _token;
-    if (token == null || _saving) {
+    if (token == null || _saving || _isSessionClosed) {
       return;
     }
 
@@ -208,11 +274,19 @@ class _SplitPageState extends State<SplitPage> {
         return;
       }
       if (group.revision != _lastRevision) {
+        final justClosed = !(_group?.isClosed ?? false) && group.isClosed;
         setState(() {
           _group = group;
           _lastRevision = group.revision;
           _connectionError = null;
         });
+        await _persistSession(group);
+        if (group.isClosed) {
+          _pollTimer?.cancel();
+          if (justClosed && mounted) {
+            _showSessionClosedDialog();
+          }
+        }
       } else if (_connectionError != null) {
         setState(() => _connectionError = null);
       }
@@ -221,6 +295,38 @@ class _SplitPageState extends State<SplitPage> {
         setState(() => _connectionError = error.message);
       }
     }
+  }
+
+  void _showSessionClosedDialog() {
+    _showMessage('Sesi split bill telah dihentikan dan disimpan oleh host.');
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: const Text(
+          'Sesi Split Bill Berakhir',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          'Host telah menyimpan dan menghentikan sesi split bill ini. '
+          'Kamu masih dapat melihat rincian akhir pengeluaran.',
+          style: TextStyle(fontSize: 13, color: CColors.textGray),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(
+              'Mengerti',
+              style: TextStyle(
+                color: CColors.accent,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _toggleItem(int index) async {
@@ -241,6 +347,7 @@ class _SplitPageState extends State<SplitPage> {
     });
 
     if (_isLocalMode) {
+      await _persistSession(_group!);
       setState(() => _saving = false);
       return;
     }
@@ -266,6 +373,7 @@ class _SplitPageState extends State<SplitPage> {
         _saving = false;
         _connectionError = null;
       });
+      await _persistSession(updated);
     } on GroupException catch (error) {
       if (!mounted) {
         return;
@@ -319,6 +427,7 @@ class _SplitPageState extends State<SplitPage> {
     });
 
     if (_isLocalMode || _token == null) {
+      await _persistSession(_group!);
       setState(() => _saving = false);
       return;
     }
@@ -334,6 +443,7 @@ class _SplitPageState extends State<SplitPage> {
         _saving = false;
         _connectionError = null;
       });
+      await _persistSession(updated);
     } on GroupException catch (error) {
       if (!mounted) {
         return;
@@ -391,6 +501,7 @@ class _SplitPageState extends State<SplitPage> {
     });
 
     if (_isLocalMode || _token == null || memberId == null) {
+      await _persistSession(nextGroup);
       setState(() => _saving = false);
       return;
     }
@@ -411,6 +522,7 @@ class _SplitPageState extends State<SplitPage> {
         _saving = false;
         _connectionError = null;
       });
+      await _persistSession(synced);
     } on GroupException catch (error) {
       if (!mounted) {
         return;
@@ -435,27 +547,55 @@ class _SplitPageState extends State<SplitPage> {
 
   Future<void> _saveToSupabase() async {
     final group = _group;
-    if (group == null || _savingToSupabase) {
+    if (group == null || _savingToSupabase || group.isClosed) {
       return;
     }
 
     setState(() => _savingToSupabase = true);
+    var finished = false;
     try {
-      await _historyService.saveSplitBill(group);
+      if (!_historySaved) {
+        await _historyService.saveSplitBill(group);
+        _historySaved = true;
+      }
+
+      GroupData closedGroup = group.copyWith(status: 'closed');
+      if (!_isLocalMode && _token != null && _memberId != null) {
+        // Must succeed, otherwise web / other clients are never notified.
+        closedGroup = await _service.closeGroup(
+          token: _token!,
+          memberId: _memberId!,
+        );
+      }
+      _pollTimer?.cancel();
+      await ActiveSplitSessionService.clear();
       if (!mounted) {
         return;
       }
-      _showMessage('Split bill berhasil disimpan ke riwayat.');
+      setState(() {
+        _group = closedGroup;
+        _lastRevision = closedGroup.revision;
+      });
+      finished = true;
     } on HistoryException catch (error) {
-      if (!mounted) {
-        return;
-      }
       _showMessage(error.message);
+    } on GroupException catch (error) {
+      _showMessage(
+        'Riwayat tersimpan, tetapi sesi gagal dihentikan di server '
+        '(${error.message}). Tekan Selesai lagi untuk mencoba ulang.',
+      );
     } finally {
       if (mounted) {
         setState(() => _savingToSupabase = false);
       }
     }
+    if (!finished || !mounted) {
+      return;
+    }
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (context) => MainScreen()),
+    );
   }
 
   final supabase = Supabase.instance.client;
@@ -637,6 +777,31 @@ class _SplitPageState extends State<SplitPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 10,
             children: [
+              if (!_isHistoryMode && _isSessionClosed)
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: CColors.accent.withAlpha(20),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: CColors.accent.withAlpha(60)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.check_circle_outline_rounded,
+                        color: CColors.accent,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Sesi split bill telah dihentikan dan disimpan. Perubahan sudah dikunci.',
+                          style: TextStyle(fontSize: 12, color: CColors.accent),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               if (_isLocalMode)
                 _statusBanner(
                   'Mode lokal: ${_error ?? 'server tidak terhubung.'}',
@@ -701,7 +866,7 @@ class _SplitPageState extends State<SplitPage> {
                             ],
                           ),
                         ),
-                        if (!_isHistoryMode &&
+                        if (!_isReadOnly &&
                             (group.memberById(memberId)?.isHost ?? false))
                           IconButton(
                             onPressed: _saving ? null : _editReceipt,
@@ -781,9 +946,11 @@ class _SplitPageState extends State<SplitPage> {
                   children: [
                     Row(
                       children: [
-                        if (_isHistoryMode)
+                        if (_isReadOnly)
                           Text(
-                            'Dibuat oleh: Anda',
+                            _isHistoryMode
+                                ? 'Dibuat oleh: Anda'
+                                : 'Sesi telah berakhir',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
@@ -876,10 +1043,10 @@ class _SplitPageState extends State<SplitPage> {
                     totalUnits: group.totalUnitsFor(index),
                     customPortions: customPortions,
                     canEditPortions:
-                        !_isHistoryMode && canEditPortions && !_saving,
+                        !_isReadOnly && canEditPortions && !_saving,
                     onEditPortions: () => _editPortions(index),
                     assigned: assigned,
-                    onTap: (_isHistoryMode || _saving)
+                    onTap: (_isReadOnly || _saving)
                         ? null
                         : () => _toggleItem(index),
                   );
@@ -1009,7 +1176,7 @@ class _SplitPageState extends State<SplitPage> {
                         style: TextStyle(fontSize: 10, color: CColors.textGray),
                       ),
                     ],
-                    if (!_isHistoryMode) ...[
+                    if (!_isReadOnly) ...[
                       const SizedBox(height: 10),
                       Material(
                         color: _savingToSupabase
@@ -1035,13 +1202,13 @@ class _SplitPageState extends State<SplitPage> {
                                   )
                                 else
                                   const Icon(
-                                    Symbols.save,
+                                    Symbols.check,
                                     weight: 400,
                                     color: Colors.white,
                                   ),
                                 const SizedBox(width: 5),
                                 Text(
-                                  _savingToSupabase ? "Menyimpan..." : "Simpan",
+                                  _savingToSupabase ? "Menyimpan..." : "Selesai",
                                   style: const TextStyle(color: Colors.white),
                                 ),
                               ],

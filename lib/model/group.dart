@@ -23,6 +23,13 @@ class GroupMember {
       colorIndex: int.tryParse(json['color_index']?.toString() ?? '') ?? 0,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'role': role,
+        'color_index': colorIndex,
+      };
 }
 
 class MemberShare {
@@ -47,6 +54,7 @@ class GroupData {
   final String token;
   final String joinUrl;
   final int revision;
+  final String status;
   final ReceiptData receipt;
   final List<GroupMember> members;
   final Map<int, Set<String>> assignments;
@@ -54,10 +62,13 @@ class GroupData {
   /// Units each member takes for an item. Missing entries mean an equal split.
   final Map<int, Map<String, num>> portions;
 
+  bool get isClosed => status == 'closed';
+
   const GroupData({
     required this.token,
     required this.joinUrl,
     required this.revision,
+    this.status = 'active',
     required this.receipt,
     required this.members,
     required this.assignments,
@@ -117,11 +128,31 @@ class GroupData {
       token: json['token']?.toString() ?? '',
       joinUrl: json['join_url']?.toString() ?? '',
       revision: int.tryParse(json['revision']?.toString() ?? '') ?? 0,
+      status: json['status']?.toString() ?? 'active',
       receipt: receipt,
       members: members,
       assignments: assignments,
       portions: portions,
     );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'token': token,
+      'join_url': joinUrl,
+      'revision': revision,
+      'status': status,
+      'receipt': receipt.toJson(),
+      'members': members.map((m) => m.toJson()).toList(),
+      'assignments': {
+        for (final entry in assignments.entries)
+          entry.key.toString(): entry.value.toList(),
+      },
+      'portions': {
+        for (final entry in portions.entries)
+          entry.key.toString(): entry.value,
+      },
+    };
   }
 
   /// Used while the backend is unreachable so the split page stays usable in
@@ -273,11 +304,13 @@ class GroupData {
     Map<int, Set<String>>? assignments,
     Map<int, Map<String, num>>? portions,
     int? revision,
+    String? status,
   }) {
     return GroupData(
       token: token,
       joinUrl: joinUrl,
       revision: revision ?? this.revision,
+      status: status ?? this.status,
       receipt: receipt ?? this.receipt,
       members: members ?? this.members,
       assignments: assignments ?? this.assignments,

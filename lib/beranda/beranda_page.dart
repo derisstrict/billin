@@ -5,6 +5,8 @@ import 'package:billin/common/currency_formatter.dart';
 import 'package:billin/common/navbar.dart';
 import 'package:billin/profile/profile_page.dart';
 import 'package:billin/scan/scan_flow.dart';
+import 'package:billin/service/active_session_service.dart';
+import 'package:billin/service/group_service.dart';
 import 'package:billin/split_page.dart';
 import 'package:billin/undangan/undangan_benar.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +17,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 // ─────────────────────────────────────────────
 class _SplitBillHistory {
   final dynamic historyId;
+  final ActiveSplitSession? activeSession;
   final String storeName;
   final String createdBy;
   final String nominal;
@@ -25,8 +28,11 @@ class _SplitBillHistory {
   final int myTotal;
   final DateTime? dateTime;
 
+  bool get isActiveSession => activeSession != null;
+
   const _SplitBillHistory({
     required this.historyId,
+    this.activeSession,
     required this.storeName,
     required this.createdBy,
     required this.nominal,
@@ -37,6 +43,38 @@ class _SplitBillHistory {
     required this.myTotal,
     required this.dateTime,
   });
+
+  factory _SplitBillHistory.fromActiveSession(ActiveSplitSession session) {
+    final group = session.group;
+    final receipt = group.receipt;
+    final memberNames = group.members
+        .map((m) => m.name.trim())
+        .where((name) => name.isNotEmpty)
+        .toList();
+    final memberLabel = switch (memberNames.length) {
+      0 => '-',
+      1 => memberNames.first,
+      _ => '${memberNames.first} dan ${memberNames.length - 1} lainnya',
+    };
+    final dt = DateTime.tryParse(receipt.date)?.toLocal() ?? session.updatedAt;
+    final tgl = '${dt.day}/${dt.month}/${dt.year}';
+
+    return _SplitBillHistory(
+      historyId: null,
+      activeSession: session,
+      storeName: receipt.merchantName.trim().isEmpty
+          ? 'Split Bill Aktif'
+          : receipt.merchantName.trim(),
+      createdBy: 'Sesi sedang berlangsung...',
+      nominal: formatRupiah(receipt.grandTotal),
+      date: tgl,
+      memberLabel: memberLabel,
+      memberCount: memberNames.length,
+      grandTotal: receipt.grandTotal,
+      myTotal: 0,
+      dateTime: dt,
+    );
+  }
 
   // Ubah 1 baris data dari Supabase jadi objek ini
   factory _SplitBillHistory.fromMap(
@@ -227,6 +265,29 @@ class _BerandaPageState extends State<BerandaPage> {
   void initState() {
     super.initState();
     _loadHistory();
+    _loadActiveSession();
+  }
+
+  Future<void> _loadActiveSession() async {
+    final session = await ActiveSplitSessionService.load();
+    final token = session?.token;
+    if (session == null || token == null || token.isEmpty) {
+      return;
+    }
+    try {
+      final latest = await GroupService().fetchGroup(token);
+      if (latest.isClosed) {
+        await ActiveSplitSessionService.clear();
+      } else {
+        await ActiveSplitSessionService.save(
+          token: token,
+          memberId: session.memberId,
+          group: latest,
+        );
+      }
+    } catch (_) {
+      // Keep cached active session when offline or server unreachable.
+    }
   }
 
   Future<void> _loadHistory() async {
@@ -281,7 +342,12 @@ class _BerandaPageState extends State<BerandaPage> {
     super.dispose();
   }
 
-  Future<void> _refresh() => _loadHistory();
+  Future<void> _refresh() async {
+    await Future.wait([
+      _loadHistory(),
+      _loadActiveSession(),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -305,6 +371,7 @@ class _BerandaPageState extends State<BerandaPage> {
                 searchController: _searchController,
                 items: _history,
                 loading: _loading,
+                onRefresh: _refresh,
               ),
             ],
           ),
@@ -729,24 +796,37 @@ class _RiwayatSection extends StatelessWidget {
   final TextEditingController searchController;
   final List<_SplitBillHistory> items;
   final bool loading;
+  final Future<void> Function() onRefresh;
 
   const _RiwayatSection({
     required this.searchController,
     required this.items,
     required this.loading,
+    required this.onRefresh,
   });
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<TextEditingValue>(
-      valueListenable: searchController,
-      builder: (context, searchValue, _) {
-        final query = searchValue.text.trim().toLowerCase();
-        final filteredItems = query.isEmpty
-            ? items
-            : items
-                .where((item) => item.storeName.toLowerCase().contains(query))
-                .toList();
+    return ValueListenableBuilder<ActiveSplitSession?>(
+      valueListenable: ActiveSplitSessionService.notifier,
+      builder: (context, activeSession, _) {
+        final activeItem = activeSession == null
+            ? null
+            : _SplitBillHistory.fromActiveSession(activeSession);
+
+        return ValueListenableBuilder<TextEditingValue>(
+          valueListenable: searchController,
+          builder: (context, searchValue, _) {
+            final query = searchValue.text.trim().toLowerCase();
+            final allItems = <_SplitBillHistory>[
+              if (activeItem != null) activeItem,
+              ...items,
+            ];
+            final filteredItems = query.isEmpty
+                ? allItems
+                : allItems
+                    .where((item) => item.storeName.toLowerCase().contains(query))
+                    .toList();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -766,7 +846,7 @@ class _RiwayatSection extends StatelessWidget {
                 ),
                 Text(
                   query.isEmpty
-                      ? 'Semua (${items.length})'
+                      ? 'Semua (${allItems.length})'
                       : 'Ditemukan (${filteredItems.length})',
                   style: TextStyle(
                     fontSize: 13,
@@ -825,9 +905,9 @@ class _RiwayatSection extends StatelessWidget {
             ),
 
             // List riwayat
-            if (loading)
+            if (loading && allItems.isEmpty)
               const Center(child: CircularProgressIndicator())
-            else if (items.isEmpty)
+            else if (allItems.isEmpty)
               const Center(child: Text('Belum ada riwayat'))
             else if (filteredItems.isEmpty)
               const Center(child: Text('Tidak ada tagihan yang cocok'))
@@ -835,11 +915,13 @@ class _RiwayatSection extends StatelessWidget {
               Column(
                 spacing: 10,
                 children: filteredItems
-                    .map((item) => _RiwayatCard(item: item))
+                    .map((item) => _RiwayatCard(item: item, onReturn: onRefresh))
                     .toList(),
               ),
           ],
         );
+      },
+    );
       },
     );
   }
@@ -850,28 +932,51 @@ class _RiwayatSection extends StatelessWidget {
 // ─────────────────────────────────────────────
 class _RiwayatCard extends StatelessWidget {
   final _SplitBillHistory item;
+  final Future<void> Function()? onReturn;
 
-  const _RiwayatCard({required this.item});
+  const _RiwayatCard({required this.item, this.onReturn});
 
   @override
   Widget build(BuildContext context) {
+    final activeSession = item.activeSession;
+    final canTap = activeSession != null || item.historyId != null;
+
     return GestureDetector(
-      onTap: item.historyId == null
-            ? null
-            : () {
-                Navigator.of(context).push(
+      onTap: !canTap
+          ? null
+          : () async {
+              if (activeSession != null) {
+                await Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) =>
-                        SplitPage(historyId: item.historyId),
+                    builder: (_) => SplitPage(
+                      groupToken: activeSession.token,
+                      memberId: activeSession.memberId,
+                      receipt: activeSession.group.receipt,
+                      initialGroup: activeSession.token == null
+                          ? activeSession.group
+                          : null,
+                    ),
                   ),
                 );
-              },
+                await onReturn?.call();
+                return;
+              }
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SplitPage(historyId: item.historyId),
+                ),
+              );
+            },
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(14),
-          border: BoxBorder.all(color: CColors.border),
+          border: BoxBorder.all(
+            color: item.isActiveSession
+                ? CColors.accent.withAlpha(140)
+                : CColors.border,
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -906,8 +1011,12 @@ class _RiwayatCard extends StatelessWidget {
                         item.createdBy,
                         style: TextStyle(
                           fontSize: 12,
-                          color: CColors.textGray,
-                          fontWeight: FontWeight(400),
+                          color: item.isActiveSession
+                              ? CColors.accent
+                              : CColors.textGray,
+                          fontWeight: item.isActiveSession
+                              ? FontWeight(600)
+                              : FontWeight(400),
                         ),
                       ),
                     ],
@@ -954,7 +1063,7 @@ class _RiwayatCard extends StatelessWidget {
                   spacing: 4,
                   children: [
                     Text(
-                      'Lihat Rincian',
+                      item.isActiveSession ? 'Lanjutkan' : 'Lihat Rincian',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight(600),

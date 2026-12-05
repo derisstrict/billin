@@ -150,6 +150,19 @@ class GroupService {
     });
   }
 
+  Future<GroupData> closeGroup({
+    required String token,
+    required String memberId,
+  }) async {
+    return _guard(() async {
+      final response = await _dio.post<dynamic>(
+        '/api/groups/${Uri.encodeComponent(token)}/close',
+        data: {'member_id': memberId},
+      );
+      return _group(response.data);
+    });
+  }
+
   Future<T> _guard<T>(Future<T> Function() action) async {
     if (_useGlobalBaseUrl) {
       _dio.options.baseUrl = baseUrlNotifier.value;
