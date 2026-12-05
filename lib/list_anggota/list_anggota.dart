@@ -161,13 +161,27 @@ class _ListAnggotaState extends State<ListAnggota> {
           style: TextStyle(fontSize: 13, color: CColors.textGray),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal'),
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.comfortable,
+              side: BorderSide(
+                color: CColors.border
+              )
+            ),
+            child: Text('Batal',
+              style: TextStyle(
+                color: CColors.accent
+              ),
+            ),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text('Hapus', style: TextStyle(color: CColors.danger)),
+            style: TextButton.styleFrom(
+              backgroundColor: CColors.danger,
+              visualDensity: VisualDensity.comfortable,
+            ),
+            child: Text('Hapus', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -220,17 +234,27 @@ class _ListAnggotaState extends State<ListAnggota> {
           style: TextStyle(fontSize: 13, color: CColors.textGray),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal',
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.comfortable,
+              side: BorderSide(
+                color: CColors.border
+              )
+            ),
+            child: Text('Batal',
               style: TextStyle(
-                color: Colors.black
+                color: CColors.accent
               ),
             ),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text('Hentikan', style: TextStyle(color: CColors.danger)),
+            style: TextButton.styleFrom(
+              backgroundColor: CColors.danger,
+              visualDensity: VisualDensity.comfortable,
+            ),
+            child: Text('Hentikan', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
