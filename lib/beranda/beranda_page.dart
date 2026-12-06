@@ -160,10 +160,20 @@ class _SplitBillHistory {
       _ => '${memberNames.first} dan ${memberNames.length - 1} lainnya',
     };
 
+    final hostName = memberNames.isNotEmpty ? memberNames.first : '';
+    final isCreatorCurrentUser =
+        hostName.isNotEmpty &&
+        (hostName.toLowerCase() == 'anda' ||
+            (normalizedUser.isNotEmpty &&
+                hostName.toLowerCase() == normalizedUser));
+    final createdBy = hostName.isEmpty || isCreatorCurrentUser
+        ? 'Dibuat oleh Anda'
+        : 'Dibuat oleh $hostName';
+
     return _SplitBillHistory(
       historyId: m['id_history'],
       storeName: m['judul_tagihan'] ?? '-',
-      createdBy: 'Dibuat oleh Anda',
+      createdBy: createdBy,
       nominal: formatRupiah(grandTotal),
       date: tgl,
       memberLabel: memberLabel,
@@ -328,7 +338,8 @@ class _BerandaPageState extends State<BerandaPage> {
             'item(jumlah_beli, harga_satuan, detail_pembelian(id_anggota, jumlah_porsi))',
           )
           .eq('id_user', userId)
-          .order('tanggal', ascending: false);
+          .order('tanggal', ascending: false)
+          .order('id_anggota', referencedTable: 'anggota', ascending: true);
 
       if (!mounted) return;
       setState(() {

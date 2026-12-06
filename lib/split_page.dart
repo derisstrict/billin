@@ -660,6 +660,18 @@ class _SplitPageState extends State<SplitPage> {
     });
   }
 
+  String _historyCreatorLabel(GroupData group) {
+    final hostName = group.host?.name.trim() ?? '';
+    if (hostName.isEmpty) return 'Dibuat oleh: Anda';
+    final normalizedHost = hostName.toLowerCase();
+    final normalizedUser = _username.trim().toLowerCase();
+    if (normalizedHost == 'anda' ||
+        (normalizedUser.isNotEmpty && normalizedHost == normalizedUser)) {
+      return 'Dibuat oleh: Anda';
+    }
+    return 'Dibuat oleh: $hostName';
+  }
+
   Widget _statusBanner(
     String message, {
     VoidCallback? onRetry,
@@ -990,7 +1002,7 @@ class _SplitPageState extends State<SplitPage> {
                         if (_isReadOnly)
                           Text(
                             _isHistoryMode
-                                ? 'Dibuat oleh: Anda'
+                                ? _historyCreatorLabel(group)
                                 : 'Sesi telah berakhir',
                             style: TextStyle(
                               fontSize: 13,

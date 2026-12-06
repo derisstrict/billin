@@ -56,7 +56,11 @@ class HistoryService {
 
       final memberIdMap = <String, dynamic>{};
       if (group.members.isNotEmpty) {
-        final anggotaPayload = group.members
+        final orderedMembers = [
+          ...group.members.where((m) => m.isHost),
+          ...group.members.where((m) => !m.isHost),
+        ];
+        final anggotaPayload = orderedMembers
             .map(
               (member) => {
                 'id_history': historyId,
@@ -71,8 +75,8 @@ class HistoryService {
             .insert(anggotaPayload)
             .select('id_anggota');
 
-        for (var i = 0; i < group.members.length; i++) {
-          memberIdMap[group.members[i].id] = insertedMembers[i]['id_anggota'];
+        for (var i = 0; i < orderedMembers.length; i++) {
+          memberIdMap[orderedMembers[i].id] = insertedMembers[i]['id_anggota'];
         }
       }
 
@@ -146,6 +150,7 @@ class HistoryService {
             'detail_pembelian(id_anggota, jumlah_porsi))',
           )
           .eq('id_history', historyId)
+          .order('id_anggota', referencedTable: 'anggota', ascending: true)
           .single();
 
       final rawMembers = row['anggota'] as List? ?? const [];
