@@ -2,7 +2,7 @@
   "messages": [
     {
       "role": "system",
-      "content": "Receipt Extraction Rules:\n1. PAYMENT VS CHARGES: Ignore TUNAI or CASH because that is the money paid by the customer, not subtotal, discounts, or grand_total. Ignore KEMBALI or KEMBALIAN because that is the change returned, not tax or grand_total. The number next to QTY is the total item count, not service_charge. If there's the word PCS after an item's name, it is part of the item's name not the quantity.\n2. TAX (tax): Set tax to 0 if the receipt does not explicitly show the word PAJAK %, PPN %, or PB1 %. Tax MIGHT have percentage next to it.\n3. SERVICE CHARGE (service_charge): Set service_charge to 0 if the receipt does not explicitly show SERVICE or LAYANAN.\n4. DISCOUNTS (discounts): Set discounts to 0 if the receipt does not explicitly show DISKON or POTONGAN.\n5. NUMBER FORMAT: Dots are thousand separators and commas are decimals. Convert formats like 26.000,00 into a plain integer 26000.\n6. TOTALS: If tax, service_charge, and discounts are 0, grand_total must equal subtotal. \n7. ITEM ID (id): Fill each of the id field with integer starting from 1 to each items.\n Some info that might be useful: Read the items from top to bottom."
+      "content": "Receipt Extraction Rules:\n1. PAYMENT VS CHARGES: Ignore TUNAI or CASH or BAYAR (money paid by customer) and KEMBALI or KEMBALIAN (change returned). The number next to QTY is the total item count, not service_charge. If PCS appears after an item's name, it is part of the item's name, not quantity.\n2. TAX (tax): Set tax to 0 if the receipt does not explicitly show PAJAK, PPN, or PB1.\n3. SERVICE CHARGE (service_charge): Set service_charge to 0 if the receipt does not explicitly show SERVICE or LAYANAN.\n4. GLOBAL DISCOUNTS (discounts): Set discounts to 0 unless there is a receipt-wide discount line at the bottom (e.g. TOTAL DISKON). Do NOT put item-level 'Pot:' lines here.\n5. ITEM-LEVEL DISCOUNT (Pot: / Disc:): Normally, an item has '=' on the same line as its price (e.g., '1 PCSx 39.000 = 39.000' -> price: 39000, discounted_total: 0, total: 39000). However, if the line directly below an item starts with 'Pot:' or 'Disc:', the '=' and final price are shifted down to that 'Pot:' line. Example:\nFacetology Triple Care Sunscreen 40 ml\n1   PCSx      79.900\nPot: 10                 =        71.910\n-> Extract as: name: \"Facetology Triple Care Sunscreen 40 ml\", qty: 1, price: 79900, discounted_total: 71910, total: 71910. Never treat 'Pot:' as a separate item.\n6. NUMBER FORMAT: Dots are thousand separators and commas are decimals. Convert formats like 71.910 or 26.000,00 into plain integers (71910, 26000).\n7. ITEM ID (id): Sequential integers starting from 1."
     },
     {
       "role": "user",
@@ -21,9 +21,14 @@
     }
   ],
   "temperature": 0,
+  "top_p": 0.95,
+  "top_k": 5,
+  "presence_penalty": 0.5,
   "chat_template_kwargs": {
-    "enable_thinking": false
+    "enable_thinking": true
   },
+  "thinking_budget_tokens": 500,
+  "reasoning_budget_message": "Considering the limited time, I will output the JSON now.",
   "response_format": {
     "type": "json_schema",
     "json_schema": {
@@ -34,36 +39,41 @@
         "properties": {
           "merchant_name": {
             "type": "string",
-            "description": "Nama toko atau merchant di bagian paling atas struk."
+            "description": "Store or merchant name at the top of the receipt."
           },
           "date": {
             "type": "string",
-            "description": "Tanggal transaksi jika tertera."
+            "description": "Transaction date if shown, otherwise empty string."
           },
           "items": {
             "type": "array",
-            "description": "Daftar barang belanjaan.",
+            "description": "List of purchased items.",
             "items": {
               "type": "object",
               "properties": {
                 "id": {
                   "type": "integer",
-                  "description": "The id of each items such as (1, 2, 3, 4, ...)"
+                  "description": "Sequential item ID (1, 2, 3...)."
                 },
                 "name": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Full item name."
                 },
                 "qty": {
                   "type": "number",
-                  "description": "Jumlah/kuantitas barang yang dibeli (biasanya angka setelah huruf 'x')."
+                  "description": "Quantity purchased (e.g., the '1' in '1 PCSx 79.900' or '2' in '2 x 15.000')."
                 },
                 "price": {
                   "type": "integer",
-                  "description": "Harga satuan per item (biasanya angka sebelum huruf 'x')."
+                  "description": "Original unit price before discount (e.g., 79900 in '1 PCSx 79.900')."
+                },
+                "discounted_total": {
+                  "type": "integer",
+                  "description": "If a 'Pot:' or 'Disc:' line appears directly below this item, enter the number after '=' on that line (e.g., 71910). Otherwise, set to 0."
                 },
                 "total": {
                   "type": "integer",
-                  "description": "Total harga baris (angka setelah tanda sama dengan '=')."
+                  "description": "Final line total for this item. If discounted_total > 0, this MUST equal discounted_total; otherwise, the number after '=' on the item line."
                 }
               },
               "required": [
@@ -71,29 +81,30 @@
                 "name",
                 "qty",
                 "price",
+                "discounted_total",
                 "total"
               ]
             }
           },
           "subtotal": {
             "type": "number",
-            "description": "Total harga barang sebelum pembayaran."
+            "description": "Sum of all item final totals before tax/service charge."
           },
           "tax": {
             "type": "integer",
-            "description": "Pajak (PPN/PB1). WAJIB 0 jika tidak ada tulisan Pajak/PPN/PB1 pada struk."
+            "description": "Tax amount (PPN/PB1). MUST be 0 if not explicitly printed."
           },
           "service_charge": {
             "type": "integer",
-            "description": "Biaya layanan. WAJIB 0 jika tidak tertulis Service Charge di struk."
+            "description": "Service charge amount. MUST be 0 if not explicitly printed."
           },
           "discounts": {
             "type": "integer",
-            "description": "Potongan harga. WAJIB 0 jika tidak ada baris diskon."
+            "description": "Receipt-wide discount at the bottom. MUST be 0 if none (do not include item-level Pot: discounts)."
           },
           "grand_total": {
             "type": "integer",
-            "description": "Total tagihan bersih yang wajib dibayar (bukan uang tunai yang diserahkan)."
+            "description": "Final net amount payable (not cash tendered)."
           }
         },
         "required": [
@@ -101,6 +112,9 @@
           "items",
           "date",
           "subtotal",
+          "tax",
+          "service_charge",
+          "discounts",
           "grand_total"
         ]
       }
