@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:billin/model/receipt.dart';
 import 'package:billin/service/base_url_config.dart';
+import 'package:billin/service/remote_ai_config.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -17,19 +18,23 @@ const _defaultBaseUrl = String.fromEnvironment(
 );
 
 class ReceiptService {
-  ReceiptService({Dio? dio, String? baseUrl})
-    : _useGlobalBaseUrl = dio == null && baseUrl == null,
-      _dio =
-          dio ??
-          Dio(
-            BaseOptions(
-              baseUrl: BaseUrlConfig.normalize(baseUrl ?? baseUrlNotifier.value),
-              connectTimeout: const Duration(seconds: 10),
-              sendTimeout: const Duration(minutes: 1),
-              receiveTimeout: const Duration(minutes: 5),
-              headers: const {'Content-Type': 'application/json'},
-            ),
-          );
+  ReceiptService({
+    Dio? dio,
+    String? baseUrl,
+    RemoteAiConfig? remoteConfig,
+  }) : _useGlobalBaseUrl = dio == null && baseUrl == null,
+       _remoteConfig = remoteConfig,
+       _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               baseUrl: BaseUrlConfig.normalize(baseUrl ?? baseUrlNotifier.value),
+               connectTimeout: const Duration(seconds: 10),
+               sendTimeout: const Duration(minutes: 1),
+               receiveTimeout: const Duration(minutes: 5),
+               headers: const {'Content-Type': 'application/json'},
+             ),
+           );
 
   /// Reactive base URL config used by default-constructed [ReceiptService] instances.
   static final BaseUrlConfig baseUrlConfig = BaseUrlConfig(
@@ -37,20 +42,37 @@ class ReceiptService {
     defaultUrlBuilder: () => _defaultBaseUrl,
   );
 
+  /// Reactive remote AI config (e.g. OpenRouter) for testing or fallback.
+  static final RemoteAiConfig remoteAiConfig = RemoteAiConfig();
+
   static ValueNotifier<String> get baseUrlNotifier => baseUrlConfig.notifier;
   static String get defaultBaseUrl => baseUrlConfig.defaultUrl;
   static String get currentBaseUrl => baseUrlConfig.currentUrl;
   static String? validateBaseUrl(String value) => BaseUrlConfig.validate(value);
   static Future<void> loadSavedBaseUrl() => baseUrlConfig.loadSaved();
+  static Future<void> loadSavedRemoteAiConfig() => remoteAiConfig.loadSaved();
   static Future<void> setBaseUrl(String url) => baseUrlConfig.setUrl(url);
   static Future<void> resetBaseUrl() => baseUrlConfig.resetUrl();
 
   final Dio _dio;
   final bool _useGlobalBaseUrl;
+  final RemoteAiConfig? _remoteConfig;
   String? _templateJson;
 
   String get activeBaseUrl =>
       _useGlobalBaseUrl ? baseUrlNotifier.value : _dio.options.baseUrl;
+
+  /// Resolves the full chat-completions endpoint URL from a configured base URL.
+  static String resolveChatCompletionsUrl(String baseUrl) {
+    final normalized = BaseUrlConfig.normalize(baseUrl);
+    if (normalized.endsWith('/chat/completions')) {
+      return normalized;
+    }
+    if (normalized.endsWith('/v1')) {
+      return '$normalized/chat/completions';
+    }
+    return '$normalized/v1/chat/completions';
+  }
 
   Future<ReceiptData> extractFromImage(
     Uint8List imageBytes, {
@@ -65,13 +87,92 @@ class ReceiptService {
     }
 
     final dataUrl = 'data:$mimeType;base64,${base64Encode(imageBytes)}';
+    final remoteSettings =
+        (_remoteConfig ?? (_useGlobalBaseUrl ? remoteAiConfig : null))?.current;
+
+    if (remoteSettings != null && remoteSettings.useRemoteDirectly) {
+      _assertRemoteConfigured(remoteSettings);
+      return _extractFromRemote(dataUrl, remoteSettings);
+    }
 
     try {
-      final body = await _buildBody(dataUrl);
+      return await _extractFromEndpoint(
+        dataUrl: dataUrl,
+        baseUrl: activeBaseUrl,
+        isRemote: false,
+      );
+    } on DioException catch (error) {
+      if (remoteSettings != null &&
+          remoteSettings.fallbackToRemote &&
+          remoteSettings.isConfigured) {
+        return _extractFromRemote(dataUrl, remoteSettings);
+      }
+      throw ReceiptException(
+        _messageFor(error, isRemote: false, baseUrl: activeBaseUrl),
+      );
+    }
+  }
+
+  void _assertRemoteConfigured(RemoteAiSettings settings) {
+    if (BaseUrlConfig.validate(settings.baseUrl) != null) {
+      throw const ReceiptException('URL Remote AI belum valid.');
+    }
+    if (settings.model.trim().isEmpty) {
+      throw const ReceiptException(
+        'Model Remote AI belum diisi di Developer Setting.',
+      );
+    }
+    if (settings.apiKey.trim().isEmpty) {
+      throw const ReceiptException(
+        'API Key Remote AI belum diisi di Developer Setting.',
+      );
+    }
+  }
+
+  Future<ReceiptData> _extractFromRemote(
+    String dataUrl,
+    RemoteAiSettings settings,
+  ) async {
+    try {
+      return await _extractFromEndpoint(
+        dataUrl: dataUrl,
+        baseUrl: settings.baseUrl,
+        isRemote: true,
+        model: settings.model.trim(),
+        apiKey: settings.apiKey.trim(),
+      );
+    } on DioException catch (error) {
+      throw ReceiptException(
+        _messageFor(error, isRemote: true, baseUrl: settings.baseUrl),
+      );
+    }
+  }
+
+  Future<ReceiptData> _extractFromEndpoint({
+    required String dataUrl,
+    required String baseUrl,
+    required bool isRemote,
+    String? model,
+    String? apiKey,
+  }) async {
+    try {
+      final body = await _buildBody(
+        dataUrl,
+        isRemote: isRemote,
+        model: model,
+      );
+      final headers = <String, dynamic>{
+        'Content-Type': 'application/json',
+        if (apiKey != null && apiKey.isNotEmpty)
+          'Authorization': 'Bearer $apiKey',
+      };
       final response = await _dio.post<dynamic>(
-        '/v1/chat/completions',
+        resolveChatCompletionsUrl(baseUrl),
         data: body,
-        options: Options(responseType: ResponseType.json),
+        options: Options(
+          responseType: ResponseType.json,
+          headers: headers,
+        ),
       );
 
       final data = response.data;
@@ -83,8 +184,6 @@ class ReceiptService {
       return ReceiptData.fromJson(_decodeContent(content));
     } on ReceiptException {
       rethrow;
-    } on DioException catch (error) {
-      throw ReceiptException(_messageFor(error));
     } on FormatException {
       throw const ReceiptException(
         'Hasil model bukan JSON yang valid. Coba pindai ulang.',
@@ -92,7 +191,11 @@ class ReceiptService {
     }
   }
 
-  Future<Map<String, dynamic>> _buildBody(String dataUrl) async {
+  Future<Map<String, dynamic>> _buildBody(
+    String dataUrl, {
+    required bool isRemote,
+    String? model,
+  }) async {
     _templateJson ??= await rootBundle.loadString(_promptAsset);
     final decoded = jsonDecode(_templateJson!);
     if (decoded is! Map<String, dynamic>) {
@@ -103,6 +206,14 @@ class ReceiptService {
       throw const ReceiptException(
         'Placeholder {{receipt_image}} tidak ditemukan pada template prompt.',
       );
+    }
+
+    if (isRemote) {
+      // llama.cpp-specific template kwargs are rejected by some hosted APIs.
+      decoded.remove('chat_template_kwargs');
+      if (model != null && model.isNotEmpty) {
+        decoded['model'] = model;
+      }
     }
 
     return decoded;
@@ -178,23 +289,30 @@ class ReceiptService {
     return decoded;
   }
 
-  String _messageFor(DioException error) {
+  String _messageFor(
+    DioException error, {
+    required bool isRemote,
+    required String baseUrl,
+  }) {
+    final serverName = isRemote ? 'Server Remote AI' : 'Server llama.cpp';
     switch (error.type) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
       case DioExceptionType.transformTimeout:
-        return 'Server llama.cpp tidak merespons. Pastikan server berjalan lalu coba lagi.';
+        return isRemote
+            ? '$serverName tidak merespons. Coba lagi.'
+            : '$serverName tidak merespons. Pastikan server berjalan lalu coba lagi.';
       case DioExceptionType.connectionError:
-        return 'Tidak dapat terhubung ke server llama.cpp (${_dio.options.baseUrl}).';
+        return 'Tidak dapat terhubung ke $serverName ($baseUrl).';
       case DioExceptionType.badResponse:
         final statusCode = error.response?.statusCode;
         final detail = _serverDetail(error.response);
         if (detail.isEmpty) {
-          return 'Server llama.cpp mengembalikan error'
+          return '$serverName mengembalikan error'
               '${statusCode == null ? '' : ' $statusCode'}.';
         }
-        return 'Server llama.cpp error $statusCode: $detail';
+        return '$serverName error $statusCode: $detail';
       case DioExceptionType.cancel:
         return 'Permintaan dibatalkan.';
       case DioExceptionType.badCertificate:

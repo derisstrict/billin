@@ -15,6 +15,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Future.wait([
     ReceiptService.loadSavedBaseUrl(),
+    ReceiptService.loadSavedRemoteAiConfig(),
     GroupService.loadSavedBaseUrl(),
   ]);
   await Supabase.initialize(
