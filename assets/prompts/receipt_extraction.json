@@ -25,10 +25,9 @@
   "top_k": 5,
   "presence_penalty": 0.5,
   "chat_template_kwargs": {
-    "enable_thinking": true
+    "enable_thinking": false
   },
   "thinking_budget_tokens": 500,
-  "reasoning_budget_message": "Considering the limited time, I will output the JSON now.",
   "response_format": {
     "type": "json_schema",
     "json_schema": {
@@ -38,12 +37,10 @@
         "type": "object",
         "properties": {
           "merchant_name": {
-            "type": "string",
-            "description": "Store or merchant name at the top of the receipt."
+            "type": "string"
           },
           "date": {
-            "type": "string",
-            "description": "Transaction date if shown, otherwise empty string."
+            "type": "string"
           },
           "items": {
             "type": "array",
@@ -52,28 +49,22 @@
               "type": "object",
               "properties": {
                 "id": {
-                  "type": "integer",
-                  "description": "Sequential item ID (1, 2, 3...)."
+                  "type": "integer"
                 },
                 "name": {
-                  "type": "string",
-                  "description": "Full item name."
+                  "type": "string"
                 },
                 "qty": {
-                  "type": "number",
-                  "description": "Quantity purchased (e.g., the '1' in '1 PCSx 79.900' or '2' in '2 x 15.000')."
+                  "type": "number"
                 },
                 "price": {
-                  "type": "integer",
-                  "description": "Original unit price before discount (e.g., 79900 in '1 PCSx 79.900')."
+                  "type": "integer"
                 },
                 "discounted_total": {
-                  "type": "integer",
-                  "description": "If a 'Pot:' or 'Disc:' line appears directly below this item, enter the number after '=' on that line (e.g., 71910). Otherwise, set to 0."
+                  "type": "integer"
                 },
                 "total": {
-                  "type": "integer",
-                  "description": "Final line total for this item. If discounted_total > 0, this MUST equal discounted_total; otherwise, the number after '=' on the item line."
+                  "type": "integer"
                 }
               },
               "required": [
@@ -87,24 +78,19 @@
             }
           },
           "subtotal": {
-            "type": "number",
-            "description": "Sum of all item final totals before tax/service charge."
+            "type": "number"
           },
           "tax": {
-            "type": "integer",
-            "description": "Tax amount (PPN/PB1). MUST be 0 if not explicitly printed."
+            "type": "integer"
           },
           "service_charge": {
-            "type": "integer",
-            "description": "Service charge amount. MUST be 0 if not explicitly printed."
+            "type": "integer"
           },
           "discounts": {
-            "type": "integer",
-            "description": "Receipt-wide discount at the bottom. MUST be 0 if none (do not include item-level Pot: discounts)."
+            "type": "integer"
           },
           "grand_total": {
-            "type": "integer",
-            "description": "Final net amount payable (not cash tendered)."
+            "type": "integer"
           }
         },
         "required": [
