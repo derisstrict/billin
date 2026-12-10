@@ -1092,7 +1092,7 @@ class _SplitPageState extends State<SplitPage> {
                       .activePortionsFor(index)
                       .isNotEmpty;
                   final canEditPortions =
-                      assignees.length >= 2 && item.qty > assignees.length;
+                      assignees.length >= 2;
 
                   return _SplitItemCard(
                     key: ValueKey('${item.id}-$index'),
