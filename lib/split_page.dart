@@ -1322,13 +1322,15 @@ class _MemberChip extends StatelessWidget {
             ),
             child: Icon(Icons.person_outline, color: color, size: 16),
           ),
-          Text(
-            '${member.name}${isCurrentUser ? ' (Anda)' : ''}',
-            style: TextStyle(
-              fontWeight: isCurrentUser ? FontWeight.w600 : FontWeight.w400,
-              color: color,
+          Expanded(
+            child: Text(
+              '${member.name}${isCurrentUser ? ' (Anda)' : ''}',
+              style: TextStyle(
+                fontWeight: isCurrentUser ? FontWeight.w600 : FontWeight.w400,
+                color: color,
+              ),
             ),
-          ),
+          )
         ],
       ),
     );
@@ -1371,36 +1373,38 @@ class _SplitItemCard extends StatelessWidget {
         border: Border.all(color: color.withAlpha(50)),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 10,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(5),
-            decoration: BoxDecoration(
-              color: color.withAlpha(20),
-              borderRadius: BorderRadius.circular(15),
-            ),
-            child: showUnits ? Text(
-              '×${formatPortion(memberUnits)}',
-              style: TextStyle(
-                color: color,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+          mainAxisSize: MainAxisSize.min,
+          spacing: 10,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                color: color.withAlpha(20),
+                borderRadius: BorderRadius.circular(15),
               ),
-            ) : Icon(Icons.person_outline, color: color, size: 14),
-          ),
-          Text(member.name, style: TextStyle(color: color, fontSize: 12)),
-          // if (showUnits)
-          //   Text(
-          //     '×${formatPortion(memberUnits)}',
-          //     style: TextStyle(
-          //       color: color,
-          //       fontSize: 12,
-          //       fontWeight: FontWeight.w600,
-          //     ),
-          //   ),
-        ],
-      ),
+              child: showUnits ? Text(
+                '×${formatPortion(memberUnits)}',
+                style: TextStyle(
+                  color: color,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ) : Icon(Icons.person_outline, color: color, size: 14),
+            ),
+            Expanded(
+              child: Text(member.name, style: TextStyle(color: color, fontSize: 12, overflow: TextOverflow.ellipsis)),)
+            
+            // if (showUnits)
+            //   Text(
+            //     '×${formatPortion(memberUnits)}',
+            //     style: TextStyle(
+            //       color: color,
+            //       fontSize: 12,
+            //       fontWeight: FontWeight.w600,
+            //     ),
+            //   ),
+          ],
+        ),
     );
   }
 
