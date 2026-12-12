@@ -1322,9 +1322,10 @@ class _MemberChip extends StatelessWidget {
             ),
             child: Icon(Icons.person_outline, color: color, size: 16),
           ),
-          Expanded(
+          Flexible(
             child: Text(
               '${member.name}${isCurrentUser ? ' (Anda)' : ''}',
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontWeight: isCurrentUser ? FontWeight.w600 : FontWeight.w400,
                 color: color,
@@ -1391,7 +1392,7 @@ class _SplitItemCard extends StatelessWidget {
                 ),
               ) : Icon(Icons.person_outline, color: color, size: 14),
             ),
-            Expanded(
+            Flexible(
               child: Text(member.name, style: TextStyle(color: color, fontSize: 12, overflow: TextOverflow.ellipsis)),)
             
             // if (showUnits)
