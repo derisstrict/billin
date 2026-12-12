@@ -4,6 +4,7 @@ import 'package:billin/beranda/beranda_page.dart';
 import 'package:billin/common/c_app_bar.dart';
 import 'package:billin/common/c_colors.dart';
 import 'package:billin/common/currency_formatter.dart';
+import 'package:billin/common/member_avatar.dart';
 import 'package:billin/common/section_heading.dart';
 import 'package:billin/hasil_scan/hasil_scan.dart';
 import 'package:billin/list_anggota/list_anggota.dart';
@@ -52,6 +53,7 @@ class _SplitPageState extends State<SplitPage> {
   Timer? _pollTimer;
   String _username = '';
   String _email = '';
+  String? _avatarUrl;
 
   int _lastRevision = -1;
   bool _loading = true;
@@ -96,14 +98,34 @@ class _SplitPageState extends State<SplitPage> {
 
     try {
       if (_isHistoryMode) {
-        final group = await _historyService.fetchSplitBill(widget.historyId);
+        final loadedGroup = await _historyService.fetchSplitBill(
+          widget.historyId,
+        );
+        final resolvedMemberId = _resolveHistoryMemberId(loadedGroup);
+        final group = (_avatarUrl != null && resolvedMemberId != null)
+            ? loadedGroup.copyWith(
+                members: [
+                  for (final m in loadedGroup.members)
+                    if (m.id == resolvedMemberId && m.avatarUrl == null)
+                      GroupMember(
+                        id: m.id,
+                        name: m.name,
+                        role: m.role,
+                        colorIndex: m.colorIndex,
+                        avatarUrl: _avatarUrl,
+                      )
+                    else
+                      m,
+                ],
+              )
+            : loadedGroup;
         if (!mounted) {
           return;
         }
         setState(() {
           _group = group;
           _token = null;
-          _memberId = _resolveHistoryMemberId(group);
+          _memberId = resolvedMemberId;
           _lastRevision = group.revision;
           _loading = false;
           _isLocalMode = false;
@@ -163,6 +185,7 @@ class _SplitPageState extends State<SplitPage> {
         final created = await _service.createGroup(
           receipt: _fallbackReceipt,
           hostName: _username,
+          hostAvatarUrl: _avatarUrl,
         );
         if (!mounted) {
           return;
@@ -227,7 +250,11 @@ class _SplitPageState extends State<SplitPage> {
     }
     final local =
         widget.initialGroup ??
-        GroupData.local(_fallbackReceipt, hostName: _username);
+        GroupData.local(
+          _fallbackReceipt,
+          hostName: _username,
+          hostAvatarUrl: _avatarUrl,
+        );
     final restored = (widget.syncReceiptOnStart && widget.receipt != null)
         ? local.withReceipt(widget.receipt!)
         : local;
@@ -650,12 +677,16 @@ class _SplitPageState extends State<SplitPage> {
     final meta = user.userMetadata;
     final email = user.email ?? '';
     final name = (meta?['displayName'] as String?)?.trim();
+    final rawAvatar = (meta?['avatar_url'] as String?)?.trim();
 
     setState(() {
       _email = email;
       _username = (name != null && name.isNotEmpty)
           ? name
           : email.split('@').first;
+      _avatarUrl = (rawAvatar != null && rawAvatar.isNotEmpty)
+          ? rawAvatar
+          : null;
       _loading = false;
     });
   }
@@ -738,13 +769,11 @@ class _SplitPageState extends State<SplitPage> {
       ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(5),
-            decoration: BoxDecoration(
-              color: color.withAlpha(20),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(Icons.person_outline, size: 16, color: color),
+          MemberAvatar(
+            avatarUrl: member.avatarUrl,
+            size: 26,
+            backgroundColor: color.withAlpha(20),
+            fallback: Icon(Icons.person_outline, size: 16, color: color),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -1314,13 +1343,11 @@ class _MemberChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: 10,
         children: [
-          Container(
-            padding: const EdgeInsets.all(5),
-            decoration: BoxDecoration(
-              color: color.withAlpha(20),
-              borderRadius: BorderRadius.circular(15),
-            ),
-            child: Icon(Icons.person_outline, color: color, size: 16),
+          MemberAvatar(
+            avatarUrl: member.avatarUrl,
+            size: 26,
+            backgroundColor: color.withAlpha(20),
+            fallback: Icon(Icons.person_outline, color: color, size: 16),
           ),
           Flexible(
             child: Text(
@@ -1377,21 +1404,29 @@ class _SplitItemCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           spacing: 10,
           children: [
-            Container(
-              padding: const EdgeInsets.all(5),
-              decoration: BoxDecoration(
-                color: color.withAlpha(20),
-                borderRadius: BorderRadius.circular(15),
-              ),
-              child: showUnits ? Text(
-                '×${formatPortion(memberUnits)}',
-                style: TextStyle(
-                  color: color,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+            if (showUnits)
+              Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: color.withAlpha(20),
+                  borderRadius: BorderRadius.circular(15),
                 ),
-              ) : Icon(Icons.person_outline, color: color, size: 14),
-            ),
+                child: Text(
+                  '×${formatPortion(memberUnits)}',
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              )
+            else
+              MemberAvatar(
+                avatarUrl: member.avatarUrl,
+                size: 24,
+                backgroundColor: color.withAlpha(20),
+                fallback: Icon(Icons.person_outline, color: color, size: 14),
+              ),
             Flexible(
               child: Text(member.name, style: TextStyle(color: color, fontSize: 12, overflow: TextOverflow.ellipsis)),)
             
@@ -1698,13 +1733,15 @@ class _PortionsSheetState extends State<_PortionsSheet> {
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: color.withAlpha(20),
-                        borderRadius: BorderRadius.circular(15),
+                    MemberAvatar(
+                      avatarUrl: member.avatarUrl,
+                      size: 26,
+                      backgroundColor: color.withAlpha(20),
+                      fallback: Icon(
+                        Icons.person_outline,
+                        color: color,
+                        size: 16,
                       ),
-                      child: Icon(Icons.person_outline, color: color, size: 16),
                     ),
                     const SizedBox(width: 8),
                     Expanded(

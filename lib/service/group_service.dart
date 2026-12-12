@@ -56,11 +56,17 @@ class GroupService {
   Future<CreatedGroup> createGroup({
     required ReceiptData receipt,
     required String hostName,
+    String? hostAvatarUrl,
   }) async {
     return _guard(() async {
       final response = await _dio.post<dynamic>(
         '/api/groups',
-        data: {'receipt': receipt.toJson(), 'host_name': hostName},
+        data: {
+          'receipt': receipt.toJson(),
+          'host_name': hostName,
+          if (hostAvatarUrl != null && hostAvatarUrl.isNotEmpty)
+            'host_avatar_url': hostAvatarUrl,
+        },
       );
       final data = _asMap(response.data);
       return _createdGroup(data);
@@ -86,11 +92,19 @@ class GroupService {
     });
   }
 
-  Future<CreatedGroup> addMember(String token, String name) async {
+  Future<CreatedGroup> addMember(
+    String token,
+    String name, {
+    String? avatarUrl,
+  }) async {
     return _guard(() async {
       final response = await _dio.post<dynamic>(
         '/api/groups/${Uri.encodeComponent(token)}/members',
-        data: {'name': name},
+        data: {
+          'name': name,
+          if (avatarUrl != null && avatarUrl.isNotEmpty)
+            'avatar_url': avatarUrl,
+        },
       );
       final data = _asMap(response.data);
       return _createdGroup(data);

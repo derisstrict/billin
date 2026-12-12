@@ -5,22 +5,28 @@ class GroupMember {
   final String name;
   final String role;
   final int colorIndex;
+  final String? avatarUrl;
 
   const GroupMember({
     required this.id,
     required this.name,
     required this.role,
     required this.colorIndex,
+    this.avatarUrl,
   });
 
   bool get isHost => role == 'host';
 
   factory GroupMember.fromJson(Map<String, dynamic> json) {
+    final rawAvatar = json['avatar_url']?.toString().trim();
     return GroupMember(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
       role: json['role']?.toString() ?? 'member',
       colorIndex: int.tryParse(json['color_index']?.toString() ?? '') ?? 0,
+      avatarUrl: (rawAvatar != null && rawAvatar.isNotEmpty)
+          ? rawAvatar
+          : null,
     );
   }
 
@@ -29,6 +35,7 @@ class GroupMember {
         'name': name,
         'role': role,
         'color_index': colorIndex,
+        if (avatarUrl != null) 'avatar_url': avatarUrl,
       };
 }
 
@@ -157,12 +164,17 @@ class GroupData {
 
   /// Used while the backend is unreachable so the split page stays usable in
   /// local-only mode.
-  factory GroupData.local(ReceiptData receipt, {String hostName = 'Melissa'}) {
+  factory GroupData.local(
+    ReceiptData receipt, {
+    String hostName = 'Melissa',
+    String? hostAvatarUrl,
+  }) {
     final host = GroupMember(
       id: 'local-host',
       name: hostName,
       role: 'host',
       colorIndex: 0,
+      avatarUrl: hostAvatarUrl,
     );
 
     return GroupData(

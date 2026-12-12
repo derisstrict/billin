@@ -26,6 +26,7 @@ class _SplitBillHistory {
   final String date;
   final String memberLabel;
   final int memberCount;
+  final List<String?> memberAvatarUrls;
   final int grandTotal;
   final int myTotal;
   final DateTime? dateTime;
@@ -41,6 +42,7 @@ class _SplitBillHistory {
     required this.date,
     required this.memberLabel,
     required this.memberCount,
+    this.memberAvatarUrls = const [],
     required this.grandTotal,
     required this.myTotal,
     required this.dateTime,
@@ -49,10 +51,14 @@ class _SplitBillHistory {
   factory _SplitBillHistory.fromActiveSession(ActiveSplitSession session) {
     final group = session.group;
     final receipt = group.receipt;
-    final memberNames = group.members
-        .map((m) => m.name.trim())
-        .where((name) => name.isNotEmpty)
-        .toList();
+    final memberNames = <String>[];
+    final memberAvatarUrls = <String?>[];
+    for (final m in group.members) {
+      final name = m.name.trim();
+      if (name.isEmpty) continue;
+      memberNames.add(name);
+      memberAvatarUrls.add(m.avatarUrl);
+    }
     final memberLabel = switch (memberNames.length) {
       0 => '-',
       1 => memberNames.first,
@@ -72,6 +78,7 @@ class _SplitBillHistory {
       date: tgl,
       memberLabel: memberLabel,
       memberCount: memberNames.length,
+      memberAvatarUrls: memberAvatarUrls,
       grandTotal: receipt.grandTotal,
       myTotal: 0,
       dateTime: dt,
@@ -82,15 +89,20 @@ class _SplitBillHistory {
   factory _SplitBillHistory.fromMap(
     Map<String, dynamic> m, {
     String? currentUserName,
+    String? currentUserAvatarUrl,
   }) {
     final dt = DateTime.tryParse('${m['tanggal']}')?.toLocal();
     final tgl = dt == null ? '-' : '${dt.day}/${dt.month}/${dt.year}';
 
     final rawMembers = m['anggota'] as List? ?? const [];
     final memberNames = <String>[];
+    final memberAvatarUrls = <String?>[];
     String? firstAnggotaId;
     String? matchedAnggotaId;
     final normalizedUser = currentUserName?.trim().toLowerCase() ?? '';
+    final normalizedAvatar = currentUserAvatarUrl?.trim();
+    final hasCurrentAvatar =
+        normalizedAvatar != null && normalizedAvatar.isNotEmpty;
 
     for (final rawMember in rawMembers) {
       if (rawMember is! Map) continue;
@@ -104,7 +116,14 @@ class _SplitBillHistory {
         }
       }
       if (name.isNotEmpty) {
+        final isCurrentUser =
+            (normalizedUser.isNotEmpty &&
+                name.toLowerCase() == normalizedUser) ||
+            (memberNames.isEmpty && name.toLowerCase() == 'anda');
         memberNames.add(name);
+        memberAvatarUrls.add(
+          hasCurrentAvatar && isCurrentUser ? normalizedAvatar : null,
+        );
       }
     }
 
@@ -178,6 +197,7 @@ class _SplitBillHistory {
       date: tgl,
       memberLabel: memberLabel,
       memberCount: memberNames.length,
+      memberAvatarUrls: memberAvatarUrls,
       grandTotal: grandTotal,
       myTotal: myTotal,
       dateTime: dt,
@@ -330,6 +350,9 @@ class _BerandaPageState extends State<BerandaPage> {
           (displayName != null && displayName.isNotEmpty)
               ? displayName
               : emailPrefix;
+      final rawAvatar = (meta?['avatar_url'] as String?)?.trim();
+      final currentUserAvatarUrl =
+          (rawAvatar != null && rawAvatar.isNotEmpty) ? rawAvatar : null;
 
       final data = await client
           .from('history')
@@ -348,6 +371,7 @@ class _BerandaPageState extends State<BerandaPage> {
               (m) => _SplitBillHistory.fromMap(
                 m,
                 currentUserName: currentUserName,
+                currentUserAvatarUrl: currentUserAvatarUrl,
               ),
             )
             .toList();
@@ -738,6 +762,12 @@ class _JoinSplitBillCardState extends State<_JoinSplitBillCard> {
     return (user.email ?? '').split('@').first.trim();
   }
 
+  String? _currentUserAvatarUrl() {
+    final user = Supabase.instance.client.auth.currentUser;
+    final raw = (user?.userMetadata?['avatar_url'] as String?)?.trim();
+    return (raw != null && raw.isNotEmpty) ? raw : null;
+  }
+
   Future<void> _findGroup() async {
     if (_searching) return;
     final input = widget.linkController.text.trim();
@@ -792,6 +822,7 @@ class _JoinSplitBillCardState extends State<_JoinSplitBillCard> {
             final created = await _groupService.addMember(
               group.token,
               memberName,
+              avatarUrl: _currentUserAvatarUrl(),
             );
             targetMemberId = created.memberId;
             targetGroup = created.group;
@@ -1206,6 +1237,7 @@ class _RiwayatCard extends StatelessWidget {
                   child: _AvatarMemberStack(
                     label: item.memberLabel,
                     memberCount: item.memberCount,
+                    memberAvatarUrls: item.memberAvatarUrls,
                   ),
                 ),
                 Row(
@@ -1243,8 +1275,13 @@ class _AvatarMemberStack extends StatelessWidget {
   static const double _size = 28.0;
   final String label;
   final int memberCount;
+  final List<String?> memberAvatarUrls;
 
-  const _AvatarMemberStack({required this.label, required this.memberCount});
+  const _AvatarMemberStack({
+    required this.label,
+    required this.memberCount,
+    this.memberAvatarUrls = const [],
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1254,6 +1291,7 @@ class _AvatarMemberStack extends StatelessWidget {
     final avatars = <Widget>[
       for (var i = 0; i < visiblePersons; i++)
         _buildCircle(
+          avatarUrl: i < memberAvatarUrls.length ? memberAvatarUrls[i] : null,
           child: const Icon(
             Icons.person,
             size: _size * 0.65,
@@ -1303,7 +1341,10 @@ class _AvatarMemberStack extends StatelessWidget {
     );
   }
 
-  Widget _buildCircle({required Widget child}) {
+  Widget _buildCircle({String? avatarUrl, required Widget child}) {
+    final trimmedUrl = avatarUrl?.trim();
+    final hasAvatar = trimmedUrl != null && trimmedUrl.isNotEmpty;
+
     return Container(
       width: _size,
       height: _size,
@@ -1312,7 +1353,17 @@ class _AvatarMemberStack extends StatelessWidget {
         shape: BoxShape.circle,
         border: Border.all(color: Colors.white, width: 2),
       ),
-      child: Center(child: child),
+      child: hasAvatar
+          ? ClipOval(
+              child: Image.network(
+                trimmedUrl,
+                width: _size - 4,
+                height: _size - 4,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Center(child: child),
+              ),
+            )
+          : Center(child: child),
     );
   }
 }

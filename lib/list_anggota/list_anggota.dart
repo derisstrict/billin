@@ -632,6 +632,7 @@ class _ListAnggotaState extends State<ListAnggota> {
                     name: '${member.name}${isMe ? ' (Anda)' : ''}',
                     role: member.isHost ? 'Pembuat' : 'Anggota',
                     colorIndex: member.colorIndex,
+                    avatarUrl: member.avatarUrl,
                     onDelete: canDelete ? () => _removeMember(member) : null,
                   );
                 }).toList(),

@@ -1,5 +1,6 @@
 import 'package:billin/common/c_colors.dart';
 import 'package:billin/common/c_container.dart';
+import 'package:billin/common/member_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -7,6 +8,7 @@ class CardAnggota extends StatelessWidget {
   final String name;
   final String role;
   final int colorIndex;
+  final String? avatarUrl;
   final VoidCallback? onDelete;
 
   const CardAnggota({
@@ -14,6 +16,7 @@ class CardAnggota extends StatelessWidget {
     required this.name,
     required this.role,
     this.colorIndex = 0,
+    this.avatarUrl,
     this.onDelete,
   });
 
@@ -25,13 +28,16 @@ class CardAnggota extends StatelessWidget {
       child: Row(
         spacing: 10,
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withAlpha(50),
-              shape: BoxShape.circle,
+          MemberAvatar(
+            avatarUrl: avatarUrl,
+            size: 42,
+            backgroundColor: color.withAlpha(50),
+            fallback: Icon(
+              Symbols.group,
+              weight: 600,
+              color: color,
+              size: 26,
             ),
-            child: Icon(Symbols.group, weight: 600, color: color, size: 26),
           ),
           Expanded(
             child: Row(
