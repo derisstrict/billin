@@ -5,6 +5,7 @@ class ItemCard extends StatelessWidget {
   final String itemName;
   final String subtext;
   final String price;
+  final String? warningText;
   final VoidCallback onPressed;
 
   const ItemCard({
@@ -12,7 +13,8 @@ class ItemCard extends StatelessWidget {
     required this.itemName,
     required this.subtext,
     required this.price,
-    required this.onPressed
+    this.warningText,
+    required this.onPressed,
   });
 
   @override
@@ -43,10 +45,34 @@ class ItemCard extends StatelessWidget {
                       color: CColors.textGray,
                     ),
                   ),
+                  if (warningText != null) ...[
+                    const SizedBox(height: 4),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          size: 14,
+                          color: CColors.danger,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            warningText!,
+                            style: TextStyle(
+                              fontWeight: FontWeight(500),
+                              fontSize: 11,
+                              color: CColors.danger,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
-            Spacer(),
+            // Spacer(),
             Text(
               price,
               style: TextStyle(fontWeight: FontWeight(600), fontSize: 14),

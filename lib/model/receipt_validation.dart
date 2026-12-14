@@ -12,6 +12,7 @@ class ReceiptValidation {
     required this.grandTotal,
     required this.grandTotalDifference,
     required this.subtotalDifference,
+    required this.mismatchedItemCount,
   });
 
   factory ReceiptValidation.fromReceipt(ReceiptData receipt) {
@@ -21,6 +22,8 @@ class ReceiptValidation {
     );
     final expectedGrandTotal =
         itemsSubtotal + receipt.tax + receipt.serviceCharge - receipt.discounts;
+    final mismatchedItemCount =
+        receipt.items.where(isItemMismatch).length;
 
     return ReceiptValidation._(
       hasItems: receipt.items.isNotEmpty,
@@ -30,11 +33,18 @@ class ReceiptValidation {
       grandTotal: receipt.grandTotal,
       grandTotalDifference: expectedGrandTotal - receipt.grandTotal,
       subtotalDifference: itemsSubtotal - receipt.subtotal.round(),
+      mismatchedItemCount: mismatchedItemCount,
     );
   }
 
   /// Ignore tiny differences caused by rounding percentages.
   static const int tolerance = 1;
+
+  /// Returns true when `qty * price` diverges from the item's `total`.
+  static bool isItemMismatch(ReceiptItem item) {
+    final expectedTotal = (item.qty * item.price).round();
+    return (expectedTotal - item.total).abs() > tolerance;
+  }
 
   final bool hasItems;
   final int itemsSubtotal;
@@ -43,6 +53,7 @@ class ReceiptValidation {
   final int grandTotal;
   final int grandTotalDifference;
   final int subtotalDifference;
+  final int mismatchedItemCount;
 
   bool get hasGrandTotalMismatch =>
       hasItems && grandTotalDifference.abs() > tolerance;
@@ -50,7 +61,10 @@ class ReceiptValidation {
   bool get hasSubtotalMismatch =>
       hasItems && subtotal > 0 && subtotalDifference.abs() > tolerance;
 
-  bool get hasMismatch => hasGrandTotalMismatch || hasSubtotalMismatch;
+  bool get hasItemMismatch => mismatchedItemCount > 0;
+
+  bool get hasMismatch =>
+      hasGrandTotalMismatch || hasSubtotalMismatch || hasItemMismatch;
 
   /// The difference for the strongest failing check. The UI displays its
   /// absolute value.

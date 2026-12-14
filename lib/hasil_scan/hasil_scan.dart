@@ -166,16 +166,26 @@ class _HasilScanState extends State<HasilScan> {
     final actual = isGrandTotalMismatch
         ? receipt.grandTotal
         : receipt.subtotal.round();
-    final message = isGrandTotalMismatch
-        ? 'Total item + pajak/layanan - diskon '
-              '(${formatRupiah(expected)}) tidak cocok dengan grand total '
-              'struk (${formatRupiah(actual)}). '
-              'Selisih ${formatRupiah(validation.primaryDifference.abs())}. '
-              'Periksa harga item, diskon, pajak, atau biaya layanan.'
-        : 'Total item (${formatRupiah(expected)}) tidak cocok dengan subtotal '
-              'struk (${formatRupiah(actual)}). '
-              'Selisih ${formatRupiah(validation.primaryDifference.abs())}. '
-              'Periksa harga atau diskon item.';
+    final String message;
+    if (isGrandTotalMismatch) {
+      message =
+          'Total item + pajak/layanan - diskon '
+          '(${formatRupiah(expected)}) tidak cocok dengan grand total '
+          'struk (${formatRupiah(actual)}). '
+          'Selisih ${formatRupiah(validation.primaryDifference.abs())}. '
+          'Periksa harga item, diskon, pajak, atau biaya layanan.';
+    } else if (validation.hasSubtotalMismatch) {
+      message =
+          'Total item (${formatRupiah(expected)}) tidak cocok dengan subtotal '
+          'struk (${formatRupiah(actual)}). '
+          'Selisih ${formatRupiah(validation.primaryDifference.abs())}. '
+          'Periksa harga atau diskon item.';
+    } else {
+      message =
+          'Ada ${validation.mismatchedItemCount} item dengan total yang tidak '
+          'cocok (qty × harga satuan ≠ subtotal item). Ketuk ikon edit pada '
+          'item yang ditandai untuk memperbaiki.';
+    }
 
     return Container(
       padding: const EdgeInsets.all(10),
@@ -327,6 +337,12 @@ class _HasilScanState extends State<HasilScan> {
                               subtext:
                                   '${entry.value.qtyLabel} x ${formatRupiah(entry.value.price)}',
                               price: formatRupiah(entry.value.total),
+                              warningText: ReceiptValidation.isItemMismatch(
+                                    entry.value,
+                                  )
+                                  ? 'Qty × harga = ${formatRupiah((entry.value.qty * entry.value.price).round())}, '
+                                      'tidak cocok dengan subtotal item. Periksa harga satuan.'
+                                  : null,
                               onPressed: () =>
                                   _editItem(entry.key, entry.value),
                             ),
